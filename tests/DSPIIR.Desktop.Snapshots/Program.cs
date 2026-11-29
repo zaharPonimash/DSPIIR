@@ -76,14 +76,20 @@ await session.Dispatch(async () =>
     await Snap.Settle();
     Snap.Save(w, outDir, "05-filter-loaded-ai_fr_filter.png");
 
-    // Тракт ПЧД: 384 в 44,1 кГц, полоса 20 кГц
+    // Тракт ПЧД: ручная схема 384 в 44,1 кГц, полоса 20 кГц
     w.SelectTab(1);
     Dispatcher.UIThread.RunJobs();
     await Snap.Click(w, "Построить схему");
     await Snap.Click(w, "Спектры входа и выхода");
     Snap.Save(w, outDir, "06-resampler-scheme-spectra.png");
 
-    // Код для платы: тракт ПЧД, Raspberry Pi Pico, C Pico SDK
+    // Синтез по ТЗ 1 диссертации: 384 в 44,1 кГц, B = 4 кГц, ОСШ 60 дБ, RP2040
+    w.GetLogicalDescendants().OfType<TextBox>().First(t => t.Text == "20000").Text = "4000";
+    Dispatcher.UIThread.RunJobs();
+    await Snap.Click(w, "Синтезировать тракт по ТЗ");
+    Snap.Save(w, outDir, "06a-synthesis-384-44100-b4k-60db.png");
+
+    // Код для платы: синтезированный тракт, Raspberry Pi Pico, C Pico SDK
     w.SelectTab(2);
     Dispatcher.UIThread.RunJobs();
     await Snap.Click(w, "1. Оценить на плате");
@@ -101,7 +107,7 @@ await session.Dispatch(async () =>
     }
 
     // Фильтр проекта в код C
-    Snap.Choose(w, "resampler", "filter");
+    Snap.Choose(w, "synth", "filter");
     w.GetLogicalDescendants().OfType<TextBox>().First(t => t.Text == "syn384_441").Text = "lp600";
     Snap.Choose(w, "c_pico_sdk", "c_generic");
     await Snap.Click(w, "2. Сгенерировать код");

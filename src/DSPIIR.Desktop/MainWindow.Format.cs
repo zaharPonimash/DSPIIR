@@ -186,6 +186,39 @@ public sealed partial class MainWindow
         return sb.ToString();
     }
 
+    private static string FormatSynthesis(JsonElement r)
+    {
+        var sb = new StringBuilder();
+        foreach (JsonElement p in r.GetProperty("protocol").EnumerateArray())
+        {
+            sb.AppendLine(p.GetProperty("text").GetString());
+        }
+
+        sb.AppendLine($"Время синтеза на сервере: {F(r.GetProperty("elapsedMilliseconds").GetDouble() / 1000, "0.0")} с");
+        JsonElement[] cand = [.. r.GetProperty("candidates").EnumerateArray()];
+        if (cand.Length > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("Лучшие варианты, выполняющие ТЗ (по затратам на плате):");
+            foreach (JsonElement c in cand.Take(8))
+            {
+                string load = c.GetProperty("load").ValueKind == JsonValueKind.Number ? F(c.GetProperty("load").GetDouble() * 100, "0") + " %" : "—";
+                sb.AppendLine($"  {c.GetProperty("structure").GetString(),-9} {string.Join(", ", c.GetProperty("parameters").EnumerateObject().Select(p => $"{p.Name}={p.Value}")),-18} " +
+                              $"ОСШ {F(c.GetProperty("snrDb").GetDouble(), "0.0"),5} дБ, загрузка {load}, ОЗУ {G(c, "ramBytes")} Б, флеш {G(c, "flashBytes")} Б");
+            }
+        }
+
+        if (r.GetProperty("bestOverloaded").ValueKind == JsonValueKind.Object)
+        {
+            JsonElement b = r.GetProperty("bestOverloaded");
+            sb.AppendLine($"Лучший из не успевающих: {b.GetProperty("structure").GetString()}, загрузка {F(b.GetProperty("load").GetDouble() * 100, "0")} %");
+        }
+
+        sb.AppendLine();
+        sb.AppendLine("Не выполняется: " + string.Join("; ", r.GetProperty("notImplemented").EnumerateArray().Select(v => v.GetString())));
+        return sb.ToString();
+    }
+
     private static string FormatFir(JsonElement r)
     {
         var sb = new StringBuilder();

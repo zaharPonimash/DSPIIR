@@ -116,6 +116,32 @@ internal static class Plots
         target.InvalidateVisual();
     }
 
+    /// <summary>Точки (серии из одной точки и меньше рисуются маркерами), последняя серия из двух точек — линия.</summary>
+    public static void Scatter(ChartViewControl target, string title, string x, string y, params (string Name, double[] X, double[] Y, SKColor Color)[] series)
+    {
+        var chart = new ChartView { ChartName = title, LabelX = x, LabelY = y };
+        foreach ((string name, double[] xs, double[] ys, SKColor color) in series)
+        {
+            if (xs.Length == 0)
+            {
+                continue;
+            }
+
+            if (name.StartsWith("требование", StringComparison.Ordinal))
+            {
+                chart.AddPlot(new Vector(xs), new Vector(ys), name, color, 1);
+            }
+            else
+            {
+                chart.AddScatterMark6(new Vector(xs), new Vector(ys), name, color);
+            }
+        }
+
+        chart.AutoScale();
+        target.Chart = chart;
+        target.InvalidateVisual();
+    }
+
     /// <summary>Нули и полюсы на плоскости z с единичной окружностью (полюсы зеленым, нули синим).</summary>
     public static void ZeroPole(ChartViewControl target, JsonElement zeros, JsonElement poles) => ZeroPole(target, zeros, poles, null, null);
 
