@@ -15,7 +15,7 @@ const string Instructions =
     "Частоты во всех инструментах в герцах (44,1 кГц = 44100). Если инструмент вернул ошибку ТЗ, объясни ее пользователю " +
     "и спроси, как поступить, не меняя требования самостоятельно. dspiir_capabilities перечисляет, что готово.";
 
-object[] tools = [new InfoTools(), new ResamplingTools(), new IirTools(), new AnalysisTools(), new FirmwareTools()];
+object[] tools = [new InfoTools(), new ResamplingTools(), new IirTools(), new AnalysisTools(), new FileTools(), new FirmwareTools()];
 var serverInfo = new Implementation { Name = "dspiir", Version = "2.0.0" };
 
 int http = Array.IndexOf(args, "--http");

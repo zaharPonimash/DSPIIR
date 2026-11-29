@@ -20,7 +20,7 @@ public sealed class AnalysisTools
     private const string Atten = "Затухание в полосе задерживания, дБ; по умолчанию 40";
     private const string Order = "Порядок прототипа при расчете по порядку; 0 — по ТЗ";
     private const string Cutoff = "Частоты среза при заданном порядке, Гц";
-    private const string B = "Числитель b передаточной функции (КИХ или БИХ). Пока не поддерживается: в AIF нет перевода b/a в звенья";
+    private const string B = "Числитель b передаточной функции (КИХ или БИХ, например из filter_load); переводится в звенья SOS";
     private const string A = "Знаменатель a передаточной функции";
     private const string Points = "Число точек сетки частот, от 8 до 4096; по умолчанию 512";
     private const string From = "Нижняя частота сетки, Гц; по умолчанию 0";

@@ -217,7 +217,7 @@ public static partial class BoardRunner
         string? drive = Uf2Drive();
         if (port != null && SerialPort.GetPortNames().Contains(port, StringComparer.OrdinalIgnoreCase))
         {
-            ToolRun up = ToolRunner.Run(cli!, ["upload", "-p", port, "--fqbn", fqbn, "--input-dir", Path.Combine(Path.Combine(s.Work, "build", $"{name}_bench"), "_out")], timeoutSeconds: 180);
+            ToolRun up = ToolRunner.Run(cli!, ["upload", "-p", port, "--fqbn", fqbn, "--input-dir", Path.Combine(Path.Combine(s.Work, "build", $"{name}_bench"), "_out")], timeoutSeconds: 180, env: ToolPaths.ArduinoEnv());
             flash = up.Command;
             if (!up.Ok)
             {

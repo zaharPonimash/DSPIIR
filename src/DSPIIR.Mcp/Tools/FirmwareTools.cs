@@ -84,7 +84,7 @@ public sealed class FirmwareTools
     [AgentTool("firmware_generate", "Сгенерировать программу для платы: ядро на C в Q16 (64-битные накопители, без переполнения листинга Г.3) " +
         "и вариант с плавающей запятой для сравнения, таблицы коэффициентов, инициализацию и программу замера тактов; для БИХ — звенья Q16 " +
         "(прямая форма I); для MicroPython — модуль и описание схемы. Для схем передискретизации файлы совпадают с Python-версией srcsynth " +
-        "побайтно. Возвращает папку, список файлов и оценку на плате. Схема задается как в firmware_estimate.")]
+        "побайтно. Возвращает папку, список файлов, тексты файлов (sources: file, syntax, text) и оценку на плате. Схема задается как в firmware_estimate.")]
     public string Generate(
         [ToolParameter(Board)][Description(Board)] string board,
         [ToolParameter(Lang)][Description(Lang)] string language,
@@ -131,8 +131,26 @@ public sealed class FirmwareTools
             }
 
             IReadOnlyList<string> files = FirmwareGenerator.Generate(d, name, lang, dir);
-            return new { outputDir = dir, name, language = lang, board = b.Id, design = d.Origin, blocks = DesignSource.Summary(d), files, estimate = DesignModel.Estimate(d, b) };
+            var sources = files.Select(f => new { file = f, syntax = Syntax(f), text = ReadSource(Path.Combine(dir, f)) });
+            return new { outputDir = dir, name, language = lang, board = b.Id, design = d.Origin, blocks = DesignSource.Summary(d), files, sources, estimate = DesignModel.Estimate(d, b) };
         });
+
+    /// <summary>Вид текста для подсветки в клиенте.</summary>
+    private static string Syntax(string file) => Path.GetExtension(file).ToLowerInvariant() switch
+    {
+        ".c" or ".h" or ".ino" or ".cpp" => "c",
+        ".py" => "python",
+        ".json" => "json",
+        _ => Path.GetFileName(file) == "CMakeLists.txt" ? "cmake" : "text",
+    };
+
+    /// <summary>Текст файла для показа; большие таблицы обрезаются (полный файл в папке проекта).</summary>
+    private static string ReadSource(string path)
+    {
+        const int Limit = 400_000;
+        string text = File.ReadAllText(path);
+        return text.Length <= Limit ? text : text[..Limit] + $"\n/* ... файл обрезан для показа: {text.Length} знаков, полностью в {path} */\n";
+    }
 
     private const string ProjectDir = "Папка проекта из firmware_generate";
     private const string Ram = "Разместить таблицы коэффициентов в ОЗУ (-DRS_COEF_STORAGE=): на RP2040 таблицы больше 16 КБ во флеш-памяти работают медленнее из-за кеша XIP";

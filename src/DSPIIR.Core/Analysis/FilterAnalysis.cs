@@ -1,3 +1,4 @@
+using AI.BackEnds.DSP.NWaves.Utils;
 using System.Numerics;
 using AI.DSP.IIR;
 using AI.DSP.Multirate;
@@ -44,7 +45,7 @@ public sealed record FilterAnalysisResult(string Origin, double SampleRate, int 
     double[] Frequencies, double[] MagnitudeDb, double[] PhaseRad, double[] GroupDelaySamples,
     double[][] Zeros, double[][] Poles, bool Stable, double MaxPoleRadius,
     double[] Impulse, double[] Step, IirSpecCheck? Check, Operations OperationsPerSample, Operations OperationsPerSampleQ16,
-    double MaxMagnitudeDb, double DcGainDb);
+    double MaxMagnitudeDb, double DcGainDb, double[] Magnitude, double[] PhaseUnwrappedDeg);
 
 /// <summary>
 /// Анализ БИХ-фильтра по звеньям: все величины считает <see cref="SecondOrderSections"/> AIF.
@@ -74,8 +75,12 @@ public static class FilterAnalysis
             Pairs(zeros), Pairs(poles), s.IsStable, poles.Length == 0 ? 0 : poles.Max(p => p.Magnitude),
             [.. s.Filter(impulse)], [.. s.Filter(step)], Check(report),
             Operations.From(s.CreateFilter().OperationsPerOutput), Operations.From(s.CreateFilter(Arithmetic.Q16, Q16Options.Recommended).OperationsPerOutput),
-            mag.Where(double.IsFinite).DefaultIfEmpty(double.NegativeInfinity).Max(), Math.Max(-400, 20 * Math.Log10(s.Response(0, f.SampleRate).Magnitude)));
+            mag.Where(double.IsFinite).DefaultIfEmpty(double.NegativeInfinity).Max(), Math.Max(-400, 20 * Math.Log10(s.Response(0, f.SampleRate).Magnitude)),
+            Linear(s, freq, f.SampleRate), [.. MathUtilsDSP.Unwrap([.. s.Phase(freq, f.SampleRate)]).Select(v => v * 180 / Math.PI)]);
     }
+
+    /// <summary>Линейная АЧХ |H(f)| (коэффициент передачи в разах).</summary>
+    internal static double[] Linear(SecondOrderSections s, Vector freq, double sampleRate) => [.. freq.Select(fr => s.Response(fr, sampleRate).Magnitude)];
 
     internal static double[][] Pairs(IEnumerable<Complex> c) => [.. c.Select(z => new[] { z.Real, z.Imaginary })];
 

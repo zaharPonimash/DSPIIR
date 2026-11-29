@@ -1,80 +1,90 @@
-using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using AI.Charts.Avalonia;
 
 namespace DSPIIR.Desktop;
 
 /// <summary>
-/// Главное окно: ввод ТЗ, вызов инструментов сервера DSPIIR по MCP, показ ответа. Расчетов в окне нет.
+/// Главное окно DSPIIR 2.0 (сценарий DSPIIR 1.0): проект с частотой дискретизации, меню фильтров по типам, окно ТЗ,
+/// графики АЧХ, ФЧХ и полюсов; вкладки тракта ПЧД и кода для платы. Все расчеты выполняет сервер по MCP.
 /// </summary>
-public sealed class MainWindow : Window
+public sealed partial class MainWindow : Window
 {
-    private static readonly CultureInfo Ru = CultureInfo.GetCultureInfo("ru-RU");
     private readonly McpConnection _mcp = new();
-    private readonly TextBlock _status = new() { Margin = new Thickness(8, 4) };
+    private readonly TextBlock _projectStatus = new() { Margin = new Thickness(8, 4), Text = "Проект не создан", Foreground = Brushes.Firebrick };
+    private readonly TextBlock _status = new() { Margin = new Thickness(8, 4), HorizontalAlignment = HorizontalAlignment.Right, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBox _log = Output(110);
+    private readonly TabControl _tabs = new();
+    private readonly List<MenuItem> _needProject = [];
 
-    // Передискретизация
-    private readonly TextBox _fs = Field("384000"), _ft = Field("44100"), _band = Field("20000");
-    private readonly ComboBox _scheme = Combo("cic_corrector_farrow", "polyphase");
-    private readonly TextBox _k = Field("4"), _o = Field("31"), _p = Field("3"), _dur = Field("1");
-    private readonly ComboBox _signal = Combo("wide", "narrow");
-    private readonly TextBox _resOut = Output();
-    private readonly ChartViewControl[] _resCharts = [Plots.Control(), Plots.Control(), Plots.Control(), Plots.Control()];
+    // Фильтр проекта
+    private readonly ChartViewControl[] _filterCharts = [Plots.Control(), Plots.Control(), Plots.Control(), Plots.Control()];
+    private readonly TextBox _filterOut = Output();
+    private Project? _project;
+    private FilterSpec? _spec;
+    private JsonElement? _filter;
+    private string _filterTitle = string.Empty;
+    private readonly Avalonia.Controls.Primitives.ToggleButton _linear = new()
+    {
+        Content = "Линейный масштаб АЧХ", Margin = new Thickness(4, 4, 4, 0), HorizontalAlignment = HorizontalAlignment.Left,
+    };
 
-    // БИХ
-    private readonly ComboBox _bandType = Combo("lowpass", "highpass", "bandpass", "bandstop");
-    private readonly ComboBox _family = Combo("elliptic", "chebyshev1", "chebyshev2", "butterworth", "bessel");
-    private readonly TextBox _iirFs = Field("600"), _pass = Field("45"), _stop = Field("55"), _ripple = Field("1"), _atten = Field("40");
-    private readonly TextBox _iirOut = Output();
-    private readonly ChartViewControl[] _iirCharts = [Plots.Control(), Plots.Control(), Plots.Control(), Plots.Control()];
-
-    // Код для платы
-    private readonly ComboBox _what = Combo("передискретизация (вкладка 1)", "БИХ-фильтр (вкладка 2)");
-    private readonly ComboBox _board = Combo("rp2040", "esp32", "esp32s3", "stm32f4", "atmega328p");
-    private readonly ComboBox _lang = Combo("c_arduino", "c_pico_sdk", "c_esp_idf", "c_generic", "micropython");
-    private readonly TextBox _modName = Field("syn384_441");
-    private readonly TextBox _port = Field("COM8");
-    private readonly TextBox _fwOut = Output();
-    private string? _projectDir;
+    /// <summary>Кривые АЧХ, как пришли от сервера: в дБ и в разах; переключатель меняет только показ.</summary>
+    private List<(string Name, double[] F, double[] Db, double[] Lin, SkiaSharp.SKColor Color)> _amp = [];
 
     public MainWindow()
     {
-        Title = "DSPIIR: синтез фильтров и передискретизации (клиент MCP)";
-        Width = 1280;
+        Title = "DSPIIR 2.0 — разработка цифровых фильтров и трактов ПЧД";
+        Width = 1320;
         Height = 1000;
 
-        var tabs = new TabControl
+        _tabs.ItemsSource = new[]
         {
-            ItemsSource = new[]
-            {
-                new TabItem { Header = "Передискретизация", Content = ResamplingTab() },
-                new TabItem { Header = "БИХ-фильтр", Content = IirTab() },
-                new TabItem { Header = "Код для платы", Content = FirmwareTab() },
-            },
+            new TabItem { Header = "Фильтр", Content = FilterTab() },
+            new TabItem { Header = "Тракт ПЧД", Content = ResamplingTab() },
+            new TabItem { Header = "Код для платы", Content = FirmwareTab() },
         };
 
+        var statusBar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Background = new SolidColorBrush(Color.Parse("#F2F2F2")) };
+        Grid.SetColumn(_status, 1);
+        statusBar.Children.Add(_projectStatus);
+        statusBar.Children.Add(_status);
+
+        var log = new Expander { Header = "Журнал MCP (что клиент отправил серверу и что получил)", Content = _log, HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(4, 0) };
+
         var root = new DockPanel();
-        DockPanel.SetDock(_status, Dock.Top);
-        root.Children.Add(_status);
-        var logPanel = new StackPanel { Margin = new Thickness(8) };
-        logPanel.Children.Add(new TextBlock { Text = "Журнал MCP (что клиент отправил серверу и что получил)", FontWeight = FontWeight.SemiBold });
-        logPanel.Children.Add(_log);
-        DockPanel.SetDock(logPanel, Dock.Bottom);
-        root.Children.Add(logPanel);
-        root.Children.Add(tabs);
+        Control menu = Menu();
+        DockPanel.SetDock(menu, Dock.Top);
+        DockPanel.SetDock(statusBar, Dock.Bottom);
+        DockPanel.SetDock(log, Dock.Bottom);
+        root.Children.Add(menu);
+        root.Children.Add(statusBar);
+        root.Children.Add(log);
+        root.Children.Add(_tabs);
         Content = root;
 
+        Lock(true);
         _mcp.Log += line => Dispatcher.UIThread.Post(() => _log.Text += line + Environment.NewLine);
         Opened += async (_, _) => await Connect();
         Closed += async (_, _) => await _mcp.DisposeAsync();
     }
+
+    /// <summary>Строка состояния сервера (для прогона без экрана).</summary>
+    public string ServerStatus => _status.Text ?? string.Empty;
+
+    public void SelectTab(int index) => _tabs.SelectedIndex = index;
+
+    /// <summary>Пункт меню «Тестирование → Квантование коэффициентов Q16» (для прогона без экрана).</summary>
+    public Task QuantizeFilter() => Quantize();
+
+    /// <summary>Переключатель «Линейный масштаб АЧХ».</summary>
+    public void SetLinearAmplitude(bool on) => _linear.IsChecked = on;
 
     private async Task Connect()
     {
@@ -82,358 +92,472 @@ public sealed class MainWindow : Window
         try
         {
             await _mcp.ConnectAsync();
-            _status.Text = "Сервер: " + _mcp.ServerDescription + ". Инструменты: " + string.Join(", ", _mcp.Tools.Select(t => t.Name));
+            _status.Text = "Сервер: " + _mcp.ServerDescription;
+            ToolTip.SetTip(_status, "Инструменты: " + string.Join(", ", _mcp.Tools.Select(t => t.Name)));
         }
         catch (Exception ex)
         {
-            _status.Text = "Нет подключения: " + ex.Message;
+            _status.Text = "Нет подключения к серверу: " + ex.Message;
             _status.Foreground = Brushes.Firebrick;
         }
     }
 
-    private Control ResamplingTab()
-    {
-        var form = Form(
-            ("Исходная частота F_S, Гц", _fs), ("Целевая частота F_T, Гц", _ft), ("Полоса сигнала B, Гц", _band), ("Схема", _scheme),
-            ("K, каскадов ИГФ", _k), ("O, коэффициентов корректора", _o), ("Степень Фэрроу", _p), ("Тестовый сигнал", _signal),
-            ("Длительность, с", _dur));
-        form.Children.Add(Button("Построить схему", async () => await RunResampler("resampler_design")));
-        form.Children.Add(Button("Смоделировать (double и Q16)", async () => await RunResampler("resampler_simulate")));
-        form.Children.Add(Button("Спектры входа и выхода", RunResamplerSpectra));
-        return Split(form, _resOut, _resCharts);
-    }
+    #region Меню
 
-    private Control IirTab()
+    private Control Menu()
     {
-        var form = Form(
-            ("Вид полосы", _bandType), ("Частота дискретизации, Гц", _iirFs), ("Граница(ы) пропускания, Гц", _pass),
-            ("Граница(ы) задерживания, Гц", _stop), ("Неравномерность, дБ", _ripple), ("Затухание, дБ", _atten), ("Тип для расчета", _family));
-        form.Children.Add(Button("Сравнить порядки всех типов", RunIirOrder));
-        form.Children.Add(Button("Рассчитать фильтр", RunIirDesign));
-        form.Children.Add(Button("Анализ: АЧХ, ГВЗ, нули и полюсы", RunIirAnalyze));
-        form.Children.Add(Button("Квантование Q16", RunIirQuantize));
-        return Split(form, _iirOut, _iirCharts);
-    }
+        var menu = new Menu();
+        menu.Items.Add(Item("Файл",
+            Item("Создать проект", CreateProject),
+            Item("Открыть проект", OpenProject),
+            Need(Item("Сохранить проект", () => SaveProject(false))),
+            Need(Item("Сохранить как", () => SaveProject(true))),
+            new Separator(),
+            Need(Item("Сохранить фильтр", SaveFilter)),
+            Need(Item("Загрузить фильтр", LoadFilter)),
+            new Separator(),
+            Item("Выход", () => { Close(); return Task.CompletedTask; })));
 
-    private async Task RunResampler(string tool)
-    {
-        var args = new Dictionary<string, object?>
+        menu.Items.Add(Need(Item("Тестирование",
+            Item("АЧХ и ФЧХ", Analyze),
+            Item("Групповая задержка", () => Analyze("gd")),
+            Item("Импульсная и переходная характеристики", () => Analyze("impulse")),
+            Item("Квантование коэффициентов Q16", Quantize),
+            Item("Порядки всех типов по ТЗ", Orders))));
+
+        string[] bands = ["lowpass", "highpass", "bandpass", "bandstop"];
+        var iir = Need(Item("БИХ фильтр"));
+        foreach (string family in new[] { "butterworth", "bessel", "chebyshev1", "chebyshev2", "elliptic" })
         {
-            ["scheme"] = Text(_scheme), ["sourceRate"] = Int(_fs), ["targetRate"] = Int(_ft), ["band"] = Num(_band),
-            ["cicStages"] = Int(_k), ["correctorTaps"] = Int(_o), ["farrowOrder"] = Int(_p),
+            var f = Item(Ui.FamilyTitle(family));
+            foreach (string band in bands)
+            {
+                f.Items.Add(Item(Ui.BandTitle(band), () => Design(family, band)));
+            }
+
+            iir.Items.Add(f);
+        }
+
+        var bq = Item(Ui.FamilyTitle("biquad"));
+        bq.Items.Add(Item("ФНЧ", () => Design("biquad", "lowpass")));
+        bq.Items.Add(Item("ФВЧ", () => Design("biquad", "highpass")));
+        bq.Items.Add(Item("ПФ", () => Design("biquad", "bandpass")));
+        iir.Items.Add(bq);
+        menu.Items.Add(iir);
+
+        MenuItem fir = Item("По ТЗ (будет на этапе C)");
+        fir.IsEnabled = false;
+        menu.Items.Add(Need(Item("КИХ фильтр", fir)));
+
+        menu.Items.Add(Item("Тракт ПЧД", Item("Синтез и моделирование", () => { _tabs.SelectedIndex = 1; return Task.CompletedTask; })));
+        menu.Items.Add(Item("Код для платы", Item("Генерация, сборка, запуск на плате", () => { _tabs.SelectedIndex = 2; return Task.CompletedTask; })));
+        menu.Items.Add(Item("Справка", Item("О программе", About)));
+        return menu;
+    }
+
+    private static MenuItem Item(string header, params object[] children)
+    {
+        var m = new MenuItem { Header = header };
+        foreach (object c in children)
+        {
+            m.Items.Add(c);
+        }
+
+        return m;
+    }
+
+    private static MenuItem Item(string header, Func<Task> action)
+    {
+        var m = new MenuItem { Header = header };
+        m.Click += async (_, e) =>
+        {
+            e.Handled = true;
+            await action();
         };
-        if (tool == "resampler_simulate")
+        return m;
+    }
+
+    private MenuItem Need(MenuItem m)
+    {
+        _needProject.Add(m);
+        return m;
+    }
+
+    /// <summary>Меню, которым нужен проект, закрыто до его создания (как в DSPIIR 1.0).</summary>
+    private void Lock(bool locked)
+    {
+        foreach (MenuItem m in _needProject)
         {
-            args["signal"] = Text(_signal);
-            args["duration"] = Num(_dur);
+            m.IsEnabled = !locked;
+        }
+    }
+
+    #endregion
+
+    #region Проект
+
+    private async Task CreateProject()
+    {
+        if (await new ProjectDialog().ShowDialog<Project?>(this) is Project p)
+        {
+            await SetProject(p);
+        }
+    }
+
+    /// <summary>Проект создан или открыт: строка состояния, разблокировка меню; ТЗ фильтра из файла рассчитывается заново.</summary>
+    public async Task SetProject(Project p)
+    {
+        _project = p;
+        _projectStatus.Text = $"Проект: «{p.Name}», частота дискретизации проекта: {p.Fd} [Гц]";
+        _projectStatus.Foreground = Brushes.SeaGreen;
+        Lock(false);
+        _filter = null;
+        _filterOut.Text = "Выберите фильтр в меню «БИХ фильтр».";
+        if (p.Filter is FilterSpec spec)
+        {
+            await DesignFilter(spec);
+        }
+    }
+
+    private async Task OpenProject()
+    {
+        IReadOnlyList<IStorageFile> files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Открыть проект", FileTypeFilter = [new FilePickerFileType("Проект DSPIIR") { Patterns = ["*.dspiir", "*.json"] }, FilePickerFileTypes.All],
+        });
+        if (files.Count == 0 || files[0].TryGetLocalPath() is not string path)
+        {
+            return;
         }
 
-        await Show(_resOut, tool, args, FormatResampler);
-    }
-
-    private Dictionary<string, object?> IirArgs() => new()
-    {
-        ["bandType"] = Text(_bandType), ["sampleRate"] = Num(_iirFs), ["passEdges"] = Nums(_pass), ["stopEdges"] = Nums(_stop),
-        ["rippleDb"] = Num(_ripple), ["attenuationDb"] = Num(_atten),
-    };
-
-    private async Task RunIirOrder() => await Show(_iirOut, "iir_order", IirArgs(), FormatOrders);
-
-    private async Task RunIirDesign()
-    {
-        Dictionary<string, object?> args = IirArgs();
-        args["family"] = Text(_family);
-        await Show(_iirOut, "iir_design", args, FormatIir);
-    }
-
-    private async Task RunResamplerSpectra()
-    {
-        var args = new Dictionary<string, object?>
+        try
         {
-            ["scheme"] = Text(_scheme), ["sourceRate"] = Int(_fs), ["targetRate"] = Int(_ft), ["band"] = Num(_band),
-            ["signal"] = Text(_signal), ["duration"] = Num(_dur),
+            await SetProject(Project.Open(path));
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException)
+        {
+            _filterOut.Text = "Проект не открыт: " + ex.Message;
+        }
+    }
+
+    private async Task SaveProject(bool saveAs)
+    {
+        if (_project == null)
+        {
+            return;
+        }
+
+        _project.Filter = _spec;
+        string? path = _project.Path;
+        if (saveAs || path == null)
+        {
+            IStorageFile? f = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Сохранить проект", SuggestedFileName = _project.Name + ".dspiir", DefaultExtension = "dspiir",
+                FileTypeChoices = [new FilePickerFileType("Проект DSPIIR") { Patterns = ["*.dspiir"] }],
+            });
+            path = f?.TryGetLocalPath();
+        }
+
+        if (path != null)
+        {
+            _project.Save(path);
+            _projectStatus.Text = $"Проект: «{_project.Name}», частота дискретизации проекта: {_project.Fd} [Гц]; сохранен в {path}";
+        }
+    }
+
+    private async Task About()
+    {
+        var w = new Window
+        {
+            Title = "О программе", Width = 520, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = Ui.Dialog(
+                new TextBlock { Text = "DSPIIR 2.0", FontSize = 22, FontWeight = FontWeight.SemiBold },
+                new TextBlock { TextWrapping = TextWrapping.Wrap, Text =
+                    "Разработка цифровых фильтров и трактов преобразования частоты дискретизации с целочисленной арифметикой. " +
+                    "Расчеты выполняет сервер MCP на AIFramework3; окно — тонкий клиент. " + _mcp.ServerDescription }),
         };
-        JsonElement? r = await Show(_resOut, "signal_simulate", args, FormatSimulation);
-        if (r is not JsonElement e)
-        {
-            return;
-        }
-
-        JsonElement si = e.GetProperty("inputSpectrum"), so = e.GetProperty("outputSpectrum"), sq = e.GetProperty("outputSpectrumQ16");
-        Plots.Lines(_resCharts[0], "Спектр входа", "f, Гц", "дБ", ("вход", Plots.D(si.GetProperty("frequencies")), Plots.D(si.GetProperty("levelDb")), Plots.Blue));
-        Plots.Lines(_resCharts[1], "Спектр выхода, double", "f, Гц", "дБ", ("double", Plots.D(so.GetProperty("frequencies")), Plots.D(so.GetProperty("levelDb")), Plots.Green));
-        Plots.Lines(_resCharts[2], "Спектр выхода, Q16", "f, Гц", "дБ", ("Q16", Plots.D(sq.GetProperty("frequencies")), Plots.D(sq.GetProperty("levelDb")), Plots.Red));
-        double[] h = Plots.D(e.GetProperty("outputHead")), hq = Plots.D(e.GetProperty("outputHeadQ16"));
-        double[] n = [.. Enumerable.Range(0, h.Length).Select(i => (double)i)];
-        Plots.Lines(_resCharts[3], "Первые отсчеты выхода", "отсчет", "", ("double", n, h, Plots.Green), ("Q16", n, hq, Plots.Red));
+        await w.ShowDialog(this);
     }
 
-    private async Task RunIirAnalyze()
+    #endregion
+
+    #region Фильтр
+
+    private Control FilterTab()
     {
-        Dictionary<string, object?> args = IirArgs();
-        args["family"] = Text(_family);
-        args["points"] = 1024;
-        args["responseLength"] = 200;
-        JsonElement? r = await Show(_iirOut, "filter_analyze", args, FormatAnalysis);
-        if (r is not JsonElement e)
-        {
-            return;
-        }
+        ToolTip.SetTip(_linear, "АЧХ в разах (коэффициент передачи) вместо децибел");
+        _linear.IsCheckedChanged += (_, _) => DrawAmplitude();
+        var amp = new DockPanel();
+        DockPanel.SetDock(_linear, Dock.Top);
+        amp.Children.Add(_linear);
+        amp.Children.Add(_filterCharts[0]);
+        var left = new Grid { RowDefinitions = new RowDefinitions("*,*") };
+        Grid.SetRow(_filterCharts[1], 1);
+        left.Children.Add(amp);
+        left.Children.Add(_filterCharts[1]);
 
-        double[] f = Plots.D(e.GetProperty("frequencies"));
-        double[] mag = [.. Plots.D(e.GetProperty("magnitudeDb")).Select(v => Math.Max(v, -120))];
-        Plots.Lines(_iirCharts[0], "АЧХ", "f, Гц", "дБ", ("АЧХ", f, mag, Plots.Blue));
-        Plots.Lines(_iirCharts[1], "Групповая задержка", "f, Гц", "отсчетов", ("ГВЗ", f, Plots.D(e.GetProperty("groupDelaySamples")), Plots.Green));
-        Plots.ZeroPole(_iirCharts[2], e.GetProperty("zeros"), e.GetProperty("poles"));
-        double[] imp = Plots.D(e.GetProperty("impulse"));
-        double[] k = [.. Enumerable.Range(0, imp.Length).Select(i => (double)i)];
-        Plots.Lines(_iirCharts[3], "Импульсная и переходная характеристики", "отсчет", "",
-            ("импульсная", k, imp, Plots.Blue), ("переходная", k, Plots.D(e.GetProperty("step")), Plots.Red));
-    }
+        var right = new Grid { RowDefinitions = new RowDefinitions("320,*,*") };
+        Grid.SetRow(_filterCharts[3], 1);
+        Grid.SetRow(_filterOut, 2);
+        _filterOut.Margin = new Thickness(4);
+        right.Children.Add(_filterCharts[2]);
+        right.Children.Add(_filterCharts[3]);
+        right.Children.Add(_filterOut);
 
-    private async Task RunIirQuantize()
-    {
-        Dictionary<string, object?> args = IirArgs();
-        args["family"] = Text(_family);
-        args["points"] = 1024;
-        JsonElement? r = await Show(_iirOut, "filter_quantize", args, FormatQuantization);
-        if (r is not JsonElement e)
-        {
-            return;
-        }
-
-        double[] f = Plots.D(e.GetProperty("frequencies"));
-        Plots.Lines(_iirCharts[0], "АЧХ: double и коэффициенты Q16", "f, Гц", "дБ",
-            ("double", f, [.. Plots.D(e.GetProperty("magnitudeDb")).Select(v => Math.Max(v, -120))], Plots.Blue),
-            ("Q16", f, [.. Plots.D(e.GetProperty("magnitudeDbQuantized")).Select(v => Math.Max(v, -120))], Plots.Red));
-    }
-
-    private static string FormatSimulation(JsonElement r)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine($"{r.GetProperty("system").GetString()}; сигнал {r.GetProperty("signal").GetString()}");
-        sb.AppendLine($"{F(r.GetProperty("inputRate").GetDouble(), "0.##")} Гц в {F(r.GetProperty("outputRate").GetDouble(), "0.##")} Гц, {G(r, "inputSamples")} в {G(r, "outputSamples")} отсчетов");
-        sb.AppendLine($"ОСШ квантования Q16: {Db(r, "quantizationSnrDb")}; D_N = {r.GetProperty("quantizationNoiseVariance").GetDouble().ToString("0.000E+0", Ru)}");
-        sb.AppendLine("Пики спектра выхода (Q16), Гц и дБ: " + string.Join("; ", r.GetProperty("outputSpectrumQ16").GetProperty("peaks").EnumerateArray()
-            .Select(p => $"{F(p[0].GetDouble(), "0")} ({F(p[1].GetDouble(), "0.0")})")));
-        sb.AppendLine($"Время расчета на сервере: {F(r.GetProperty("elapsedMilliseconds").GetDouble(), "0")} мс");
-        return sb.ToString();
-    }
-
-    private static string FormatAnalysis(JsonElement r)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine($"{r.GetProperty("origin").GetString()}, звеньев {G(r, "sectionCount")}, Fs = {G(r, "sampleRate")} Гц");
-        sb.AppendLine($"Устойчив: {(r.GetProperty("stable").GetBoolean() ? "да" : "нет")}, наибольший радиус полюса {F(r.GetProperty("maxPoleRadius").GetDouble(), "0.000000")}");
-        sb.AppendLine($"Наибольшее усиление {F(r.GetProperty("maxMagnitudeDb").GetDouble(), "0.000")} дБ, на нулевой частоте {F(r.GetProperty("dcGainDb").GetDouble(), "0.000")} дБ");
-        if (r.GetProperty("check").ValueKind == JsonValueKind.Object)
-        {
-            JsonElement c = r.GetProperty("check");
-            sb.AppendLine($"ТЗ: неравномерность {F(c.GetProperty("passbandRippleDb").GetDouble(), "0.000")} дБ, затухание {F(c.GetProperty("stopbandAttenuationDb").GetDouble(), "0.00")} дБ, выполнено: {(c.GetProperty("satisfied").GetBoolean() ? "да" : "нет")}");
-        }
-
-        sb.AppendLine($"Нулей {r.GetProperty("zeros").GetArrayLength()}, полюсов {r.GetProperty("poles").GetArrayLength()}; точек АЧХ {r.GetProperty("frequencies").GetArrayLength()}");
-        return sb.ToString();
-    }
-
-    private static string FormatQuantization(JsonElement r)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine($"Арифметика {r.GetProperty("arithmetic").GetString()}, правила {r.GetProperty("rules").GetString()}, дробных разрядов {G(r, "fractionBits")}");
-        sb.AppendLine($"Наибольшая ошибка коэффициента: {r.GetProperty("maxCoefficientError").GetDouble().ToString("0.000E+0", Ru)}");
-        sb.AppendLine($"Радиус полюса: double {F(r.GetProperty("maxPoleRadius").GetDouble(), "0.000000")}, Q16 {F(r.GetProperty("maxPoleRadiusQuantized").GetDouble(), "0.000000")}; устойчив после квантования: {(r.GetProperty("stableQuantized").GetBoolean() ? "да" : "нет")}");
-        sb.AppendLine($"Наибольшее отклонение АЧХ: {F(r.GetProperty("maxResponseDeviationDb").GetDouble(), "0.0000")} дБ");
-        if (r.GetProperty("checkQuantized").ValueKind == JsonValueKind.Object)
-        {
-            JsonElement c = r.GetProperty("checkQuantized");
-            sb.AppendLine($"ТЗ после квантования: неравномерность {F(c.GetProperty("passbandRippleDb").GetDouble(), "0.000")} дБ, затухание {F(c.GetProperty("stopbandAttenuationDb").GetDouble(), "0.00")} дБ, выполнено: {(c.GetProperty("satisfied").GetBoolean() ? "да" : "нет")}");
-        }
-
-        sb.AppendLine($"Выход на сигнале «{r.GetProperty("signal").GetString()}»: ОСШ квантования {Db(r, "outputSnrDb")}, D_N {r.GetProperty("outputNoiseVariance").GetDouble().ToString("0.000E+0", Ru)}");
-        sb.AppendLine("Коэффициенты Q16 (целые):");
-        foreach (JsonElement row in r.GetProperty("quantizedSos").EnumerateArray())
-        {
-            sb.AppendLine("  " + string.Join("  ", row.EnumerateArray().Select(v => v.GetInt64().ToString(CultureInfo.InvariantCulture).PadLeft(8))));
-        }
-
-        sb.AppendLine("Не проверено: " + string.Join("; ", r.GetProperty("notImplemented").EnumerateArray().Select(v => v.GetString())));
-        return sb.ToString();
-    }
-
-    private Control FirmwareTab()
-    {
-        var form = Form(("Что генерировать", _what), ("Плата", _board), ("Язык и среда", _lang), ("Имя модуля", _modName), ("Порт платы", _port));
-        form.Children.Add(Button("Оценить на плате", async () => await RunFirmware("firmware_estimate")));
-        form.Children.Add(Button("Сгенерировать код", async () => await RunFirmware("firmware_generate")));
-        form.Children.Add(Button("Собрать", RunBuild));
-        form.Children.Add(Button("Сверить C с моделью (побитно)", async () => await RunFirmware("firmware_verify_host")));
-        form.Children.Add(Button("Запустить на плате", async () => await RunFirmware("board_run")));
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
-        Grid.SetColumn(_fwOut, 1);
-        _fwOut.Margin = new Thickness(8);
-        grid.Children.Add(form);
-        grid.Children.Add(_fwOut);
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,420") };
+        Grid.SetColumn(right, 1);
+        grid.Children.Add(left);
+        grid.Children.Add(right);
+        _filterOut.Text = "Создайте или откройте проект (меню «Файл»), затем выберите фильтр в меню «БИХ фильтр».";
         return grid;
     }
 
-    /// <summary>Параметры схемы берутся из полей вкладок 1 и 2 (без пересчета).</summary>
-    private Dictionary<string, object?> DesignArgs()
+    /// <summary>Пункт меню фильтра: окно ТЗ, затем расчет.</summary>
+    private async Task Design(string family, string band)
     {
-        if (_what.SelectedIndex == 0)
+        if (_project == null)
         {
-            return new Dictionary<string, object?>
-            {
-                ["scheme"] = Text(_scheme), ["sourceRate"] = Int(_fs), ["targetRate"] = Int(_ft), ["band"] = Num(_band),
-                ["cicStages"] = Int(_k), ["correctorTaps"] = Int(_o), ["farrowOrder"] = Int(_p),
-            };
-        }
-
-        return new Dictionary<string, object?>
-        {
-            ["family"] = Text(_family), ["bandType"] = Text(_bandType), ["sampleRate"] = Num(_iirFs), ["passEdges"] = Nums(_pass),
-            ["stopEdges"] = Nums(_stop), ["rippleDb"] = Num(_ripple), ["iirAttenuationDb"] = Num(_atten),
-        };
-    }
-
-    private async Task RunFirmware(string tool)
-    {
-        Dictionary<string, object?> args = DesignArgs();
-        if (tool != "firmware_verify_host")
-        {
-            args["board"] = Text(_board);
-        }
-
-        if (tool == "firmware_generate")
-        {
-            args["language"] = Text(_lang);
-            args["name"] = _modName.Text;
-        }
-
-        if (tool == "board_run")
-        {
-            args["name"] = _modName.Text;
-            args["port"] = string.IsNullOrWhiteSpace(_port.Text) ? null : _port.Text.Trim();
-        }
-
-        if (tool == "firmware_verify_host")
-        {
-            args["name"] = _modName.Text;
-            args["duration"] = _what.SelectedIndex == 0 ? 0.05 : 2.0;
-            if (_what.SelectedIndex == 1)
-            {
-                args["tones"] = new[] { Num(_iirFs) * 0.02, Num(_iirFs) * 0.07, Num(_iirFs) * 0.25 };
-            }
-        }
-
-        JsonElement? r = await Show(_fwOut, tool, args, FormatFirmware);
-        if (tool == "firmware_generate" && r is JsonElement e)
-        {
-            _projectDir = e.GetProperty("outputDir").GetString();
-        }
-    }
-
-    private async Task RunBuild()
-    {
-        if (_projectDir == null)
-        {
-            _fwOut.Text = "Сначала сгенерируйте код.";
             return;
         }
 
-        await Show(_fwOut, "firmware_build", new Dictionary<string, object?>
+        var spec = new FilterSpec { Family = family, BandType = band };
+        if (_spec != null && _spec.BandType == band)
         {
-            ["outputDir"] = _projectDir, ["name"] = _modName.Text, ["language"] = Text(_lang), ["board"] = Text(_board),
-        }, FormatFirmware);
+            spec.PassEdges = _spec.PassEdges;
+            spec.StopEdges = _spec.StopEdges;
+            spec.RippleDb = _spec.RippleDb;
+            spec.AttenuationDb = _spec.AttenuationDb;
+        }
+
+        if (await new FilterSpecDialog(spec, _project.Fd).ShowDialog<FilterSpec?>(this) is FilterSpec s)
+        {
+            await DesignFilter(s);
+        }
     }
 
-    private static string FormatFirmware(JsonElement r)
+    /// <summary>Расчет фильтра по ТЗ на сервере и показ АЧХ, ФЧХ, нулей и полюсов.</summary>
+    public async Task DesignFilter(FilterSpec spec)
     {
-        var sb = new StringBuilder();
-        if (r.TryGetProperty("design", out JsonElement d))
+        if (_project == null)
         {
-            sb.AppendLine("Схема: " + d.GetString());
+            return;
         }
 
-        if (r.TryGetProperty("blocks", out JsonElement blocks))
-        {
-            sb.AppendLine("Звенья: " + string.Join("; ", blocks.EnumerateArray().Select(b => string.Join(", ", b.EnumerateObject().Select(p => $"{p.Name} = {V(p.Value)}")))));
-        }
-
-        if (r.TryGetProperty("estimate", out JsonElement e))
-        {
-            sb.AppendLine($"Плата {e.GetProperty("board").GetString()}, {F(e.GetProperty("clockHz").GetDouble() / 1e6, "0")} МГц; вход {F(e.GetProperty("inputRate").GetDouble(), "0")} Гц, выход {F(e.GetProperty("outputRate").GetDouble(), "0.##")} Гц");
-            JsonElement ops = e.GetProperty("operationsPerSecond");
-            sb.AppendLine("Операций за 1 с: " + string.Join(", ", ops.EnumerateObject().Select(p => $"{p.Name} {F(p.Value.GetDouble() / 1e6, "0.###")} млн")));
-            if (e.GetProperty("cyclesPerSecond").ValueKind == JsonValueKind.Number)
+        _spec = spec;
+        string kind = spec.BandType == "bandpass" ? "bandpass" : spec.BandType;
+        JsonElement? r = spec.IsBiquad
+            ? await Show(_filterOut, "biquad_design", new Dictionary<string, object?>
             {
-                sb.AppendLine($"Тактов: {F(e.GetProperty("cyclesPerSecond").GetDouble() / 1e6, "0.0")} млн за 1 с, {F(e.GetProperty("cyclesPerOutput").GetDouble(), "0")} на выходной отсчет; загрузка ядра {F(e.GetProperty("load").GetDouble() * 100, "0.0")} %");
-                sb.AppendLine($"Предельная частота выходных отсчетов в реальном времени: {F(e.GetProperty("maxRealTimeOutputRate").GetDouble(), "0")} Гц");
-            }
-            else
-            {
-                sb.AppendLine("Такты не оцениваются: веса модели для этой платы не откалиброваны (" + e.GetProperty("weightsNote").GetString() + ")");
-            }
-
-            sb.AppendLine($"Память: ОЗУ {G(e, "ramBytes")} байт, флеш {G(e, "flashBytes")} байт");
-        }
-
-        if (r.TryGetProperty("files", out JsonElement files))
+                ["kind"] = kind, ["sampleRate"] = (double)_project.Fd, ["frequency"] = spec.PassEdges[0], ["q"] = spec.Q,
+            }, FormatIir)
+            : await Show(_filterOut, "iir_design", SpecArgs(spec), FormatIir);
+        if (r is not JsonElement e)
         {
-            sb.AppendLine($"Папка: {r.GetProperty("outputDir").GetString()}");
-            sb.AppendLine("Файлы: " + string.Join(", ", files.EnumerateArray().Select(f => f.GetString())));
+            return;
         }
 
-        if (r.TryGetProperty("toolchain", out JsonElement tc))
-        {
-            sb.AppendLine($"Сборка ({tc.GetString()}): {(r.GetProperty("ok").GetBoolean() ? "успешно" : "не выполнена")}, {F(r.GetProperty("seconds").GetDouble(), "0.0")} с");
-            if (r.GetProperty("programBytes").ValueKind == JsonValueKind.Number)
-            {
-                sb.AppendLine($"Программа {G(r, "programBytes")} байт флеш-памяти, статические данные {G(r, "dataBytes")} байт ОЗУ");
-            }
-
-            if (r.GetProperty("hint").ValueKind == JsonValueKind.String)
-            {
-                sb.AppendLine("Что нужно: " + r.GetProperty("hint").GetString());
-            }
-
-            sb.AppendLine(r.GetProperty("log").GetString());
-        }
-
-        if (r.TryGetProperty("result", out JsonElement br) && br.TryGetProperty("flash", out _))
-        {
-            sb.AppendLine("Запись: " + br.GetProperty("flash").GetString());
-            if (!br.GetProperty("ok").GetBoolean())
-            {
-                sb.AppendLine("Не выполнено: " + br.GetProperty("error").GetString());
-                return sb.ToString();
-            }
-
-            double c = br.GetProperty("cyclesPerOutput").GetDouble();
-            sb.AppendLine($"Порт {br.GetProperty("port").GetString()}; на плате {F(c, "0")} тактов на выходной отсчет (Q16)" +
-                (br.GetProperty("floatCyclesPerOutput").ValueKind == JsonValueKind.Number ? $", с плавающей запятой {F(br.GetProperty("floatCyclesPerOutput").GetDouble(), "0")}" : string.Empty));
-            if (br.GetProperty("modelCyclesPerOutput").ValueKind == JsonValueKind.Number)
-            {
-                sb.AppendLine($"Модель {F(br.GetProperty("modelCyclesPerOutput").GetDouble(), "0")} тактов, отличие от платы {F(br.GetProperty("modelDifference").GetDouble() * 100, "+0.0;-0.0")} %");
-            }
-
-            sb.AppendLine(br.GetProperty("bitExact").GetBoolean()
-                ? $"Выход платы побитно совпадает с моделью DSPIIR: да ({G(br, "boardOutputs")} отсчетов, контрольная сумма {br.GetProperty("boardChecksum").GetString()})"
-                : $"Выход платы с моделью не совпал: плата {br.GetProperty("boardChecksum").GetString()}, модель {br.GetProperty("modelChecksum").GetString()}");
-            return sb.ToString();
-        }
-
-        if (r.TryGetProperty("result", out JsonElement v))
-        {
-            sb.AppendLine($"Входных отсчетов {G(r, "inputSamples")}; C выдал {G(v, "cSamples")}, модель {G(v, "modelSamples")}, сравнено {G(v, "compared")}");
-            sb.AppendLine(v.GetProperty("bitExact").GetBoolean()
-                ? "Побитное совпадение кода C с моделью DSPIIR: да"
-                : $"Расхождение: первая выборка {V(v.GetProperty("firstMismatchIndex"))}, C {V(v.GetProperty("cValue"))}, модель {V(v.GetProperty("modelValue"))}, всего {G(v, "mismatches")}");
-            sb.AppendLine("Компилятор: " + v.GetProperty("compiler").GetString());
-        }
-
-        return sb.ToString();
+        _filter = e;
+        _filterTitle = $"{Ui.FamilyTitle(spec.Family)}, {Ui.BandTitle(spec.BandType)}";
+        await Analyze();
     }
 
+    private Dictionary<string, object?> SpecArgs(FilterSpec spec) => new()
+    {
+        ["family"] = spec.Family, ["bandType"] = spec.BandType, ["sampleRate"] = (double)_project!.Fd, ["passEdges"] = spec.PassEdges,
+        ["stopEdges"] = spec.StopEdges, ["rippleDb"] = spec.RippleDb, ["attenuationDb"] = spec.AttenuationDb,
+    };
+
+    /// <summary>Аргументы анализа: звенья текущего фильтра и (если есть) ТЗ для проверки.</summary>
+    private Dictionary<string, object?>? FilterArgs()
+    {
+        if (_project == null || _filter is not JsonElement f)
+        {
+            _filterOut.Text = "Сначала рассчитайте или загрузите фильтр.";
+            return null;
+        }
+
+        var args = new Dictionary<string, object?> { ["sampleRate"] = (double)_project.Fd, ["sos"] = f.GetProperty("sos") };
+        if (_spec is { IsBiquad: false } s)
+        {
+            args["bandType"] = s.BandType;
+            args["passEdges"] = s.PassEdges;
+            args["stopEdges"] = s.StopEdges;
+            args["rippleDb"] = s.RippleDb;
+            args["attenuationDb"] = s.AttenuationDb;
+        }
+
+        return args;
+    }
+
+    private Task Analyze() => Analyze("phase");
+
+    /// <summary>АЧХ, ФЧХ и полюсы; четвертый график — по пункту меню (ГВЗ или импульсная характеристика).</summary>
+    private async Task Analyze(string fourth)
+    {
+        if (FilterArgs() is not { } args)
+        {
+            return;
+        }
+
+        args["points"] = 1024;
+        args["responseLength"] = 200;
+        string before = _filterOut.Text ?? string.Empty;
+        JsonElement? r = await Show(_filterOut, "filter_analyze", args, a => before + Environment.NewLine + FormatAnalysis(a));
+        if (r is not JsonElement e)
+        {
+            return;
+        }
+
+        double[] f = Plots.D(e.GetProperty("frequencies"));
+        _amp = [("АЧХ", f, Plots.D(e.GetProperty("magnitudeDb")), Plots.D(e.GetProperty("magnitude")), Plots.Blue)];
+        DrawAmplitude();
+        Plots.Lines(_filterCharts[1], "ФЧХ (развернутая): " + _filterTitle, "Частота [Гц]", "Фаза [Град]",
+            ("ФЧХ", f, Plots.D(e.GetProperty("phaseUnwrappedDeg")), Plots.Red));
+        Plots.ZeroPole(_filterCharts[2], e.GetProperty("zeros"), e.GetProperty("poles"));
+        if (fourth == "impulse")
+        {
+            double[] imp = Plots.D(e.GetProperty("impulse"));
+            double[] k = [.. Enumerable.Range(0, imp.Length).Select(i => (double)i)];
+            Plots.Lines(_filterCharts[3], "Импульсная и переходная характеристики", "отсчет", "",
+                ("импульсная", k, imp, Plots.Blue), ("переходная", k, Plots.D(e.GetProperty("step")), Plots.Red));
+        }
+        else
+        {
+            Plots.Lines(_filterCharts[3], "Групповая задержка", "Частота [Гц]", "отсчетов", ("ГВЗ", f, Plots.D(e.GetProperty("groupDelaySamples")), Plots.Green));
+        }
+    }
+
+    /// <summary>АЧХ в дБ (с отсечкой −120 дБ) или в разах — по переключателю.</summary>
+    private void DrawAmplitude()
+    {
+        if (_amp.Count == 0)
+        {
+            return;
+        }
+
+        bool lin = _linear.IsChecked == true;
+        Plots.Lines(_filterCharts[0], (_amp.Count > 1 ? "АЧХ: double и Q16, " : "АЧХ: ") + _filterTitle, "Частота [Гц]",
+            lin ? "Коэф. передачи [раз]" : "Коэф. передачи [дБ]",
+            [.. _amp.Select(a => (a.Name, a.F, lin ? a.Lin : a.Db.Select(v => Math.Max(v, -120)).ToArray(), a.Color))]);
+    }
+
+    private async Task Quantize()
+    {
+        if (FilterArgs() is not { } args)
+        {
+            return;
+        }
+
+        args["points"] = 1024;
+        JsonElement? r = await Show(_filterOut, "filter_quantize", args, FormatQuantization);
+        if (r is JsonElement e)
+        {
+            double[] f = Plots.D(e.GetProperty("frequencies"));
+            _amp =
+            [
+                ("double", f, Plots.D(e.GetProperty("magnitudeDb")), Plots.D(e.GetProperty("magnitude")), Plots.Blue),
+                ("коэффициенты Q16", f, Plots.D(e.GetProperty("magnitudeDbQuantized")), Plots.D(e.GetProperty("magnitudeQuantized")), Plots.Red),
+            ];
+            DrawAmplitude();
+            Plots.ZeroPole(_filterCharts[2], e.GetProperty("zeros"), e.GetProperty("poles"), e.GetProperty("zerosQuantized"), e.GetProperty("polesQuantized"));
+        }
+    }
+
+    private async Task Orders()
+    {
+        if (_spec is not { IsBiquad: false } s)
+        {
+            _filterOut.Text = "Порядки сравниваются по ТЗ: сначала рассчитайте фильтр по ТЗ в меню «БИХ фильтр».";
+            return;
+        }
+
+        await Show(_filterOut, "iir_order", SpecArgs(s), FormatOrders);
+    }
+
+    private async Task SaveFilter()
+    {
+        if (_project == null || _filter is not JsonElement f || !f.TryGetProperty("b", out JsonElement b))
+        {
+            _filterOut.Text = "Нет рассчитанного фильтра для сохранения.";
+            return;
+        }
+
+        IStorageFile? file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Сохранить фильтр", SuggestedFileName = _project.Name,
+            FileTypeChoices = [new FilePickerFileType("AI Framework (*.ai_fr_filter)") { Patterns = ["*.ai_fr_filter"] }, new FilePickerFileType("Json (*.json)") { Patterns = ["*.json"] }],
+        });
+        if (file?.TryGetLocalPath() is string path)
+        {
+            await SaveFilterTo(path);
+        }
+    }
+
+    /// <summary>Сохранение текущего фильтра через сервер (имя как в DSPIIR 1.0).</summary>
+    public async Task SaveFilterTo(string path)
+    {
+        if (_project == null || _filter is not JsonElement f)
+        {
+            return;
+        }
+
+        string cut = _spec is FilterSpec s && s.PassEdges.Length > 0 ? Ui.Join(s.PassEdges) : "-";
+        await Show(_filterOut, "filter_save", new Dictionary<string, object?>
+        {
+            ["path"] = path, ["b"] = f.GetProperty("b"), ["a"] = f.GetProperty("a"), ["name"] = $"filter {_filterTitle}, freq cut {cut}, project {_project.Name}",
+        }, r => $"Фильтр сохранен: {r.GetProperty("path").GetString()} ({r.GetProperty("format").GetString()})");
+    }
+
+    private async Task LoadFilter()
+    {
+        IReadOnlyList<IStorageFile> files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Загрузить фильтр",
+            FileTypeFilter = [new FilePickerFileType("AI Framework (*.ai_fr_filter)") { Patterns = ["*.ai_fr_filter"] }, new FilePickerFileType("Json (*.json)") { Patterns = ["*.json"] }],
+        });
+        if (files.Count > 0 && files[0].TryGetLocalPath() is string path)
+        {
+            await LoadFilterFrom(path);
+        }
+    }
+
+    /// <summary>Загрузка фильтра (b/a) через сервер и анализ; звенья для дальнейшей работы берутся из ответа анализа.</summary>
+    public async Task LoadFilterFrom(string path)
+    {
+        if (_project == null)
+        {
+            return;
+        }
+
+        JsonElement? r = await Show(_filterOut, "filter_load", new Dictionary<string, object?> { ["path"] = path },
+            x => $"Загружен фильтр «{x.GetProperty("name").GetString()}» ({x.GetProperty("format").GetString()}), b: {x.GetProperty("b").GetArrayLength()}, a: {x.GetProperty("a").GetArrayLength()} коэффициентов");
+        if (r is not JsonElement l)
+        {
+            return;
+        }
+
+        string before = _filterOut.Text ?? string.Empty;
+        JsonElement? a = await Show(_filterOut, "filter_analyze", new Dictionary<string, object?>
+        {
+            ["sampleRate"] = (double)_project.Fd, ["b"] = l.GetProperty("b"), ["a"] = l.GetProperty("a"), ["points"] = 1024, ["responseLength"] = 200,
+        }, x => before + Environment.NewLine + FormatAnalysis(x));
+        if (a is not JsonElement e)
+        {
+            return;
+        }
+
+        // Текущий фильтр: звенья из анализа и исходные b/a (для повторного сохранения)
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(new { sos = e.GetProperty("sos"), b = l.GetProperty("b"), a = l.GetProperty("a") }));
+        _filter = doc.RootElement.Clone();
+        _spec = null;
+        _filterTitle = l.GetProperty("name").GetString() ?? "фильтр из файла";
+        await Analyze();
+    }
+
+    #endregion
+
+    /// <summary>Вызов инструмента и показ ответа в поле; ошибка ТЗ — красным текстом.</summary>
     private async Task<JsonElement?> Show(TextBox target, string tool, Dictionary<string, object?> args, Func<JsonElement, string> format)
     {
         target.Text = $"Вызов {tool}...";
@@ -442,9 +566,7 @@ public sealed class MainWindow : Window
         if (isError)
         {
             target.Foreground = Brushes.Firebrick;
-            // Пакет MCP добавляет к тексту ошибки служебную приставку «An error occurred invoking '…': »; человеку она не нужна.
-            int cut = text.StartsWith("An error occurred invoking", StringComparison.Ordinal) ? text.IndexOf("': ", StringComparison.Ordinal) : -1;
-            target.Text = "Сервер сообщил об ошибке:" + Environment.NewLine + (cut > 0 ? text[(cut + 3)..] : text);
+            target.Text = "Сервер сообщил об ошибке:" + Environment.NewLine + ErrorText(text);
             return null;
         }
 
@@ -453,166 +575,10 @@ public sealed class MainWindow : Window
         return root;
     }
 
-    private static string FormatResampler(JsonElement r)
+    /// <summary>Пакет MCP добавляет к тексту ошибки служебную приставку «An error occurred invoking '…': »; человеку она не нужна.</summary>
+    private static string ErrorText(string text)
     {
-        var sb = new StringBuilder();
-        JsonElement sys = r.TryGetProperty("system", out JsonElement s) ? s : r;
-        sb.AppendLine($"Схема {sys.GetProperty("scheme").GetString()}: {G(sys, "sourceRate")} Гц в {G(sys, "targetRate")} Гц, полоса {G(sys, "band")} Гц");
-        sb.AppendLine();
-        sb.AppendLine("Звенья:");
-        foreach (JsonElement b in sys.GetProperty("blocks").EnumerateArray())
-        {
-            string prm = string.Join(", ", b.GetProperty("parameters").EnumerateObject().Select(p => $"{p.Name} = {V(p.Value)}"));
-            sb.AppendLine($"  {b.GetProperty("title").GetString()}: {prm}; {F(b.GetProperty("inputRate").GetDouble(), "0.##")} в {F(b.GetProperty("outputRate").GetDouble(), "0.##")} Гц");
-        }
-
-        JsonElement ops = sys.GetProperty("operationsPerSecond");
-        JsonElement opq = sys.GetProperty("operationsPerSecondQ16");
-        sb.AppendLine();
-        sb.AppendLine($"За 1 с (double): умножений {F(ops.GetProperty("multiplications").GetDouble() / 1e6, "0.000")} млн, всего операций {F(ops.GetProperty("total").GetDouble() / 1e6, "0.000")} млн");
-        sb.AppendLine($"За 1 с (Q16):    умножений {F(opq.GetProperty("multiplications").GetDouble() / 1e6, "0.000")} млн, сложений {F(opq.GetProperty("additions").GetDouble() / 1e6, "0.000")} млн");
-        sb.AppendLine($"Задержка: {F(sys.GetProperty("delayOutputSamples").GetDouble(), "0.###")} выходных отсчетов");
-        if (r.TryGetProperty("signal", out JsonElement sig))
-        {
-            sb.AppendLine();
-            sb.AppendLine($"Сигнал {sig.GetString()}: {string.Join("; ", r.GetProperty("tones").EnumerateArray().Select(t => F(t.GetDouble() / 1000, "0.###")))} кГц, {G(r, "inputSamples")} в {G(r, "outputSamples")} отсчетов");
-            sb.AppendLine($"ОСШ относительно стандартной схемы: {Db(r, "snrVsStandardDb")}");
-            sb.AppendLine($"ОСШ относительно идеального сигнала: {Db(r, "snrVsIdealDb")}");
-            sb.AppendLine($"D_N (шум квантования Q16, правила {r.GetProperty("q16Rules").GetString()}): {r.GetProperty("quantizationNoiseVariance").GetDouble().ToString("0.000E+0", Ru)}");
-            sb.AppendLine($"ОСШ квантования Q16: {Db(r, "quantizationSnrDb")}");
-            sb.AppendLine($"Время расчета на сервере: {F(r.GetProperty("elapsedMilliseconds").GetDouble(), "0")} мс");
-        }
-
-        return sb.ToString();
-    }
-
-    private static string FormatOrders(JsonElement r)
-    {
-        var sb = new StringBuilder("Тип           Порядок  Звеньев  Частоты среза, Гц" + Environment.NewLine);
-        foreach (JsonElement row in r.EnumerateArray())
-        {
-            string name = row.GetProperty("family").GetString()!.PadRight(14);
-            if (row.GetProperty("order").ValueKind == JsonValueKind.Null)
-            {
-                sb.AppendLine($"{name}не подбирается: {row.GetProperty("error").GetString()}");
-                continue;
-            }
-
-            string cut = string.Join("; ", row.GetProperty("cutoff").EnumerateArray().Select(c => F(c.GetDouble(), "0.###")));
-            sb.AppendLine($"{name}{G(row, "filterOrder"),7}  {G(row, "sections"),7}  {cut}");
-        }
-
-        return sb.ToString();
-    }
-
-    private static string FormatIir(JsonElement r)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine($"{r.GetProperty("family").GetString()}, {r.GetProperty("bandType").GetString()}: порядок {G(r, "filterOrder")}, звеньев {G(r, "sectionCount")}, Fs = {G(r, "sampleRate")} Гц");
-        sb.AppendLine($"Частоты среза: {string.Join("; ", r.GetProperty("cutoff").EnumerateArray().Select(c => F(c.GetDouble(), "0.####")))} Гц");
-        if (r.GetProperty("check").ValueKind == JsonValueKind.Object)
-        {
-            JsonElement c = r.GetProperty("check");
-            sb.AppendLine($"Неравномерность в полосе: {F(c.GetProperty("passbandRippleDb").GetDouble(), "0.000")} дБ; затухание: {F(c.GetProperty("stopbandAttenuationDb").GetDouble(), "0.00")} дБ");
-            sb.AppendLine($"ТЗ выполнено: {(c.GetProperty("satisfied").GetBoolean() ? "да" : "нет")}");
-        }
-
-        sb.AppendLine($"Устойчив: {(r.GetProperty("stable").GetBoolean() ? "да" : "нет")}, наибольший радиус полюса {F(r.GetProperty("maxPoleRadius").GetDouble(), "0.000000")}");
-        JsonElement ops = r.GetProperty("operationsPerSample");
-        sb.AppendLine($"На отсчет: умножений {G(ops, "multiplications")}, сложений {G(ops, "additions")}");
-        sb.AppendLine();
-        sb.AppendLine("Звенья SOS [b0, b1, b2, a0, a1, a2]:");
-        foreach (JsonElement row in r.GetProperty("sos").EnumerateArray())
-        {
-            sb.AppendLine("  " + string.Join("  ", row.EnumerateArray().Select(v => v.GetDouble().ToString("+0.000000000;-0.000000000", Ru))));
-        }
-
-        return sb.ToString();
-    }
-
-    private static string Db(JsonElement r, string name) =>
-        r.GetProperty(name).ValueKind == JsonValueKind.Null ? "точное совпадение (эталон)" : F(r.GetProperty(name).GetDouble(), "0.000") + " дБ";
-
-    private static string F(double v, string fmt) => v.ToString(fmt, Ru);
-
-    private static string G(JsonElement e, string name) => V(e.GetProperty(name));
-
-    private static string V(JsonElement v) => v.ValueKind == JsonValueKind.Number ? v.GetDouble().ToString("0.######", Ru) : v.ToString();
-
-    private static string Text(ComboBox c) => (string)c.SelectedItem!;
-
-    private static double Num(TextBox t) => double.Parse(t.Text!.Replace(',', '.').Trim(), CultureInfo.InvariantCulture);
-
-    private static int Int(TextBox t) => (int)Num(t);
-
-    private static double[] Nums(TextBox t) => [.. t.Text!.Split(';', ' ').Where(s => s.Length > 0).Select(s => double.Parse(s.Replace(',', '.'), CultureInfo.InvariantCulture))];
-
-    private static TextBox Field(string value) => new() { Text = value, Width = 180 };
-
-    private static ComboBox Combo(params string[] items) => new() { ItemsSource = items, SelectedIndex = 0, Width = 180 };
-
-    private static TextBox Output(double height = double.NaN) => new()
-    {
-        IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Consolas, Courier New, monospace"),
-        Height = height, MinHeight = 120,
-    };
-
-    private static StackPanel Form(params (string Label, Control Input)[] rows)
-    {
-        var panel = new StackPanel { Margin = new Thickness(8), Spacing = 6, Width = 410 };
-        foreach ((string label, Control input) in rows)
-        {
-            var line = new DockPanel();
-            var l = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Width = 215 };
-            line.Children.Add(l);
-            line.Children.Add(input);
-            panel.Children.Add(line);
-        }
-
-        return panel;
-    }
-
-    private static Button Button(string text, Func<Task> action)
-    {
-        var b = new Button { Content = text, Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Stretch };
-        b.Click += async (_, _) =>
-        {
-            b.IsEnabled = false;
-            try
-            {
-                await action();
-            }
-            catch (FormatException)
-            {
-                b.Content = text + " (проверьте числа)";
-            }
-            finally
-            {
-                b.IsEnabled = true;
-            }
-        };
-        return b;
-    }
-
-    private static Control Split(Control left, TextBox text, ChartViewControl[] charts)
-    {
-        var plots = new Grid { RowDefinitions = new RowDefinitions("*,*"), ColumnDefinitions = new ColumnDefinitions("*,*") };
-        for (int i = 0; i < charts.Length; i++)
-        {
-            Grid.SetRow(charts[i], i / 2);
-            Grid.SetColumn(charts[i], i % 2);
-            plots.Children.Add(charts[i]);
-        }
-
-        var right = new Grid { RowDefinitions = new RowDefinitions("230,*"), Margin = new Thickness(8) };
-        Grid.SetRow(plots, 1);
-        right.Children.Add(text);
-        right.Children.Add(plots);
-
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
-        Grid.SetColumn(right, 1);
-        grid.Children.Add(left);
-        grid.Children.Add(right);
-        return grid;
+        int cut = text.StartsWith("An error occurred invoking", StringComparison.Ordinal) ? text.IndexOf("': ", StringComparison.Ordinal) : -1;
+        return cut > 0 ? text[(cut + 3)..] : text;
     }
 }

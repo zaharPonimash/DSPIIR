@@ -102,12 +102,15 @@ public sealed class AnalysisGoldenTests(McpServer server)
         Assert.Contains("не реализовано", text);
     }
 
+    /// <summary>КИХ, заданный числителем b (a = 1): усиление 0 дБ на нулевой частоте, двойной нуль на частоте Найквиста.</summary>
     [Fact]
-    public async Task Analyze_TransferFunction_ReportsNotImplemented()
+    public async Task Analyze_FirByNumerator()
     {
-        (bool isError, string text) = await server.Call("filter_analyze", new { sampleRate = 8000.0, b = new[] { 0.25, 0.5, 0.25 }, a = new[] { 1.0 } });
-        Assert.True(isError);
-        Assert.Contains("не реализовано", text);
+        JsonElement r = await server.Ok("filter_analyze", new { sampleRate = 8000.0, b = new[] { 0.25, 0.5, 0.25 }, a = new[] { 1.0 }, points = 65 });
+        Assert.InRange(r.GetProperty("dcGainDb").GetDouble(), -1e-9, 1e-9);
+        double[] lin = [.. r.GetProperty("magnitude").EnumerateArray().Select(v => v.GetDouble())];
+        Assert.InRange(lin[^1], 0, 1e-9);
+        Assert.True(r.GetProperty("stable").GetBoolean());
     }
 
     [Fact]

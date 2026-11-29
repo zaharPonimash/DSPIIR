@@ -152,6 +152,29 @@ public sealed class FirmwareGoldenTests(McpServer server, ITestOutputHelper outp
         Assert.True(b.GetProperty("programBytes").GetInt64() > 1000);
     }
 
+    /// <summary>Сборка Pico SDK самим сервером: CMake + Ninja, SDK и компилятор из найденного тулчейна, UF2 через picotool.</summary>
+    [Fact]
+    public async Task Build_Rp2040_PicoSdk()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "dspiir-test", "build_pico_sdk");
+        JsonElement g = await server.Ok("firmware_generate", new
+        {
+            board = "rp2040", language = "c_pico_sdk", name = "syn384_441", outputDir = dir, scheme = "cic_corrector_farrow",
+            sourceRate = 384000, targetRate = 44100, band = 20000.0,
+        });
+        Assert.Contains(g.GetProperty("sources").EnumerateArray(), s => s.GetProperty("file").GetString() == "syn384_441.c" && s.GetProperty("syntax").GetString() == "c");
+        JsonElement b = await server.Ok("firmware_build", new { outputDir = dir, name = "syn384_441", language = "c_pico_sdk", board = "rp2040" });
+        output.WriteLine(b.ToString());
+        if (b.GetProperty("hint").ValueKind == JsonValueKind.String)
+        {
+            return; // тулчейна нет на этой машине
+        }
+
+        Assert.True(b.GetProperty("ok").GetBoolean(), b.GetProperty("log").GetString());
+        Assert.True(b.GetProperty("programBytes").GetInt64() > 10000);
+        Assert.EndsWith(".uf2", b.GetProperty("artifact").GetString());
+    }
+
     [Fact]
     public async Task Build_Atmega_Iir()
     {

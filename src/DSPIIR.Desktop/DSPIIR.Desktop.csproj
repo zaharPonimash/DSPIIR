@@ -12,6 +12,7 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.12" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.12" />
     <PackageReference Include="ModelContextProtocol.Core" Version="1.2.0" />
+    <PackageReference Include="Avalonia.AvaloniaEdit" Version="11.4.1" />
   </ItemGroup>
   <ItemGroup>
     <!-- Сервер собирается вместе с клиентом и запускается им как отдельный процесс. -->

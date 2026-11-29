@@ -72,14 +72,31 @@ public static class DesignSource
     }
 
     /// <summary>Краткое описание звеньев (без таблиц коэффициентов).</summary>
-    public static IReadOnlyList<Dictionary<string, object>> Summary(FirmwareDesign d) =>
-        [.. d.Blocks.Select(b =>
+    public static IReadOnlyList<Dictionary<string, object>> Summary(FirmwareDesign d)
+    {
+        Rational[] rates = DesignModel.StageRates(d);
+        return [.. d.Blocks.Select((b, i) =>
         {
-            var x = new Dictionary<string, object> { ["type"] = b.Type };
+            var x = new Dictionary<string, object>
+            {
+                ["type"] = b.Type,
+                ["title"] = b.Type switch
+                {
+                    "cic_dec" => "ИГФ, понижение",
+                    "cic_int" => "ИГФ, повышение",
+                    "fir" => b.P == 1 && b.Q == 1 ? "КИХ-фильтр (корректор)" : "Полифазный КИХ P/Q",
+                    "farrow" => "Фильтр Фэрроу",
+                    "sos" => "БИХ, звенья SOS",
+                    _ => b.Type,
+                },
+                ["inputRate"] = d.SourceRate * (i == 0 ? 1.0 : rates[i - 1].Value),
+                ["outputRate"] = d.SourceRate * rates[i].Value,
+            };
             if (b.R != null) { x["R"] = b.R; x["K"] = b.K!; }
             if (b.P != null) { x["P"] = b.P; x["Q"] = b.Q!; x["taps"] = b.H!.Length; }
             if (b.Order != null) { x["p"] = b.Order; x["inc"] = b.Inc!; x["hist"] = b.Hist!; }
             if (b.Sos != null) { x["sections"] = b.Sos.Length; }
             return x;
         })];
+    }
 }

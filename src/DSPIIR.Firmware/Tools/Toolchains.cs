@@ -30,7 +30,12 @@ public static partial class Toolchains
     {
         ["arduino-cli"] = ToolRunner.Find(S.ArduinoCli, "arduino-cli"),
         ["msvc (vcvars64.bat)"] = S.Vcvars is { Length: > 0 } v && File.Exists(v) ? v : null,
-        ["picotool"] = ToolRunner.Find(S.Picotool, "picotool"),
+        ["picotool"] = ToolPaths.Picotool(),
+        ["arm-none-eabi-gcc"] = ToolPaths.ArmGccBin(),
+        ["pico-sdk"] = ToolPaths.PicoSdk(),
+        ["cmake"] = ToolPaths.Cmake(),
+        ["ninja"] = ToolPaths.Ninja(),
+        ["arduino data"] = ToolPaths.ArduinoData(),
         ["esptool"] = ToolRunner.Find(S.Esptool, "esptool"),
         ["openocd"] = ToolRunner.Find(S.OpenOcd, "openocd"),
         ["avrdude"] = ToolRunner.Find(S.Avrdude, "avrdude"),
@@ -47,8 +52,7 @@ public static partial class Toolchains
         {
             "c_arduino" => Arduino(projectDir, name, board, coefficientsInRam),
             "c_generic" => HostCompile(projectDir, name),
-            "c_pico_sdk" => Missing("Pico SDK", "нужен Pico SDK (cmake, arm-none-eabi-gcc): https://github.com/raspberrypi/pico-sdk. Для проверки сборки " +
-                "под RP2040 без него сгенерируйте язык c_arduino: ядро rp2040:rp2040 для arduino-cli уже установлено."),
+            "c_pico_sdk" => PicoSdk(projectDir, name),
             "c_esp_idf" => Missing("ESP-IDF", "нужен ESP-IDF (idf.py): https://docs.espressif.com/projects/esp-idf. Устанавливается только с разрешения владельца."),
             "micropython" => MicroPythonCheck(projectDir, name),
             _ => throw new SpecificationException($"Язык «{language}»: допустимо {string.Join(", ", FirmwareGenerator.Languages)}."),
@@ -71,7 +75,7 @@ public static partial class Toolchains
         }
 
         string core = string.Join(":", board.ArduinoFqbn.Split(':').Take(2));
-        ToolRun cores = ToolRunner.Run(cli, ["core", "list"], timeoutSeconds: 60);
+        ToolRun cores = ToolRunner.Run(cli, ["core", "list"], timeoutSeconds: 60, env: ToolPaths.ArduinoEnv());
         if (!cores.Ok)
         {
             return Missing("arduino-cli", $"arduino-cli core list завершился с кодом {cores.ExitCode}: {cores.Tail(5)}");
@@ -105,7 +109,7 @@ public static partial class Toolchains
         }
 
         args.Add(sketch);
-        ToolRun run = ToolRunner.Run(cli, args, timeoutSeconds: 900);
+        ToolRun run = ToolRunner.Run(cli, args, timeoutSeconds: 900, env: ToolPaths.ArduinoEnv());
         long? prog = Number(ProgramRegex().Match(run.Output));
         long? data = Number(DataRegex().Match(run.Output));
         string? artifact = Directory.Exists(buildPath)
@@ -113,6 +117,101 @@ public static partial class Toolchains
             : null;
         return new BuildResult($"arduino-cli {fqbn}", run.Ok, prog, data, artifact, run.Command, run.Tail(), null, run.Seconds);
     }
+
+    /// <summary>
+    /// Сборка проекта Pico SDK: CMake + Ninja, компилятор и SDK из найденного тулчейна (<see cref="ToolPaths"/>), без загрузок.
+    /// picotool внутри SDK отключен (PICO_NO_PICOTOOL): SDK 2.x иначе требует свою версию picotool и скачивает ее;
+    /// UF2 делается отдельным вызовом picotool, размеры — arm-none-eabi-size.
+    /// </summary>
+    private static BuildResult PicoSdk(string projectDir, string name)
+    {
+        string? sdk = ToolPaths.PicoSdk(), gcc = ToolPaths.ArmGccBin(), cmake = ToolPaths.Cmake(), ninja = ToolPaths.Ninja();
+        var missing = new List<string>();
+        if (sdk == null)
+        {
+            missing.Add("Pico SDK (settings.json picoSdk, PICO_SDK_PATH или ядро rp2040:rp2040 arduino-cli)");
+        }
+
+        if (gcc == null)
+        {
+            missing.Add("arm-none-eabi-gcc (в PATH или из ядра rp2040:rp2040)");
+        }
+
+        if (cmake == null || ninja == null)
+        {
+            missing.Add("CMake и Ninja (в PATH, settings.json cmake/ninja или компонент Visual Studio «Инструменты CMake»)");
+        }
+
+        if (missing.Count > 0)
+        {
+            return Missing("Pico SDK", "не найдено: " + string.Join("; ", missing) + ".");
+        }
+
+        string root = Path.Combine(S.Work, "build", $"{name}_pico");
+        string src = Path.Combine(root, "src"), build = Path.Combine(root, "build");
+        if (Directory.Exists(root))
+        {
+            Directory.Delete(root, true);
+        }
+
+        Directory.CreateDirectory(src);
+        foreach (string f in Directory.GetFiles(projectDir))
+        {
+            File.Copy(f, Path.Combine(src, Path.GetFileName(f)));
+        }
+
+        // Сгенерированный CMakeLists.txt подключает pico_sdk_import.cmake: файл берется из SDK
+        string import = Path.Combine(sdk!, "external", "pico_sdk_import.cmake");
+        if (File.Exists(import) && !File.Exists(Path.Combine(src, "pico_sdk_import.cmake")))
+        {
+            File.Copy(import, Path.Combine(src, "pico_sdk_import.cmake"));
+        }
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        ToolRun cfg = ToolRunner.Run(cmake!, ["-S", src, "-B", build, "-G", "Ninja", "-DCMAKE_MAKE_PROGRAM=" + ninja, "-DPICO_SDK_PATH=" + sdk,
+            "-DPICO_TOOLCHAIN_PATH=" + gcc, "-DPICO_BOARD=pico", "-DPICO_NO_PICOTOOL=1", "-DCMAKE_BUILD_TYPE=Release",
+            .. (ToolPaths.Python3() is string py ? new[] { "-DPython3_EXECUTABLE=" + py } : [])], root, 600);
+        string command = cfg.Command;
+        if (!cfg.Ok)
+        {
+            return new BuildResult("Pico SDK (CMake)", false, null, null, null, command, cfg.Tail(), null, watch.Elapsed.TotalSeconds);
+        }
+
+        ToolRun make = ToolRunner.Run(cmake!, ["--build", build], root, 900);
+        string elf = Path.Combine(build, $"{name}_bench.elf");
+        if (!make.Ok || !File.Exists(elf))
+        {
+            return new BuildResult("Pico SDK (CMake + Ninja)", false, null, null, null, make.Command, make.Tail(), null, watch.Elapsed.TotalSeconds);
+        }
+
+        string log = make.Tail(3);
+        string? uf2 = null;
+        if (ToolPaths.Picotool() is string picotool)
+        {
+            string target = Path.ChangeExtension(elf, ".uf2");
+            ToolRun conv = ToolRunner.Run(picotool, ["uf2", "convert", elf, target, "--family", "rp2040"], build, 120);
+            uf2 = conv.Ok && File.Exists(target) ? target : null;
+            log += "\n" + conv.Command + (conv.Ok ? string.Empty : "\n" + conv.Tail(5));
+        }
+
+        // text + data — флеш-память; data + bss — статические данные в ОЗУ
+        long? prog = null, data = null;
+        ToolRun size = ToolRunner.Run(Path.Combine(gcc!, OperatingSystem.IsWindows() ? "arm-none-eabi-size.exe" : "arm-none-eabi-size"), [elf], build, 60);
+        Match m = SizeRegex().Match(size.Output);
+        if (m.Success)
+        {
+            long text = long.Parse(m.Groups[1].Value), d = long.Parse(m.Groups[2].Value), bss = long.Parse(m.Groups[3].Value);
+            prog = text + d;
+            data = d + bss;
+            log += "\n" + size.Output.Trim();
+        }
+
+        return new BuildResult("Pico SDK (CMake + Ninja, arm-none-eabi-gcc)", true, prog, data, uf2 ?? elf, command + "\n" + make.Command, log, null,
+            watch.Elapsed.TotalSeconds);
+    }
+
+    [GeneratedRegex(@"^\s*(\d+)\s+(\d+)\s+(\d+)\s+\d+", RegexOptions.Multiline)]
+    private static partial Regex SizeRegex();
 
     private static long? Number(Match m) => m.Success ? long.Parse(m.Groups[1].Value) : null;
 

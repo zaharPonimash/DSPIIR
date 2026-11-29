@@ -21,7 +21,8 @@ namespace DSPIIR.Core.Analysis;
 public sealed record QuantizationResult(string Arithmetic, string Rules, int FractionBits, long[][] QuantizedSos, double MaxCoefficientError,
     bool StableQuantized, double MaxPoleRadius, double MaxPoleRadiusQuantized, double MaxResponseDeviationDb, double[] Frequencies,
     double[] MagnitudeDb, double[] MagnitudeDbQuantized, IirSpecCheck? Check, IirSpecCheck? CheckQuantized, string Signal,
-    double? OutputSnrDb, double OutputNoiseVariance, double MaxAbsOutput, Operations OperationsPerSample, string[] NotImplemented);
+    double? OutputSnrDb, double OutputNoiseVariance, double MaxAbsOutput, Operations OperationsPerSample, string[] NotImplemented,
+    double[][] Zeros, double[][] Poles, double[][] ZerosQuantized, double[][] PolesQuantized, double[] Magnitude, double[] MagnitudeQuantized);
 
 /// <summary>
 /// Влияние квантования коэффициентов и целочисленной арифметики на БИХ-фильтр (звенья SOS, прямая форма I в Q16 AIF).
@@ -96,7 +97,9 @@ public static class QuantizationAnalysis
             FilterAnalysis.Check(f.Specification == null ? null : sq.Verify(f.Specification)),
             sig.Name + (noiseRms > 0 ? $" + шум {noiseRms}" : string.Empty),
             ResamplerAnalysis.Finite(ResamplingMetrics.QuantizationSnr(yq, yd)), ResamplingMetrics.QuantizationNoiseVariance(yq, yd),
-            yq.Max(Math.Abs), Operations.From(s.CreateFilter(Arithmetic.Q16, opt).OperationsPerOutput), Missing);
+            yq.Max(Math.Abs), Operations.From(s.CreateFilter(Arithmetic.Q16, opt).OperationsPerOutput), Missing,
+            FilterAnalysis.Pairs(s.Zeros), FilterAnalysis.Pairs(p), FilterAnalysis.Pairs(sq.Zeros), FilterAnalysis.Pairs(pq),
+            FilterAnalysis.Linear(s, freq, f.SampleRate), FilterAnalysis.Linear(sq, freq, f.SampleRate));
     }
 
     /// <summary>АЧХ в дБ с нулями на единичной окружности: −∞ заменяется на −400 дБ (JSON не знает бесконечности).</summary>

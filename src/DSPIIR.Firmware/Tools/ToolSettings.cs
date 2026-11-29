@@ -19,6 +19,14 @@ public sealed class ToolSettings
     [JsonPropertyName("avrdude")] public string? Avrdude { get; init; }
     [JsonPropertyName("mpremote")] public string? Mpremote { get; init; }
     [JsonPropertyName("python")] public string? Python { get; init; }
+    [JsonPropertyName("cmake")] public string? Cmake { get; init; }
+    [JsonPropertyName("ninja")] public string? Ninja { get; init; }
+
+    /// <summary>Папка данных arduino-cli (ядра плат); пусто — %LOCALAPPDATA%\Arduino15 или ее копия в песочнице приложения.</summary>
+    [JsonPropertyName("arduinoData")] public string? ArduinoData { get; init; }
+
+    /// <summary>Pico SDK; пусто — PICO_SDK_PATH или SDK из ядра arduino-pico (rp2040:rp2040).</summary>
+    [JsonPropertyName("picoSdk")] public string? PicoSdk { get; init; }
 
     /// <summary>Порты, с которыми разрешено работать инструментам отладки на платах.</summary>
     [JsonPropertyName("allowedPorts")] public string[] AllowedPorts { get; init; } = [];
@@ -75,13 +83,18 @@ public static class ToolRunner
         return null;
     }
 
-    public static ToolRun Run(string exe, IEnumerable<string> args, string? workDir = null, int timeoutSeconds = 600, string? stdin = null)
+    public static ToolRun Run(string exe, IEnumerable<string> args, string? workDir = null, int timeoutSeconds = 600, string? stdin = null,
+        IReadOnlyDictionary<string, string>? env = null)
     {
         var psi = new ProcessStartInfo(exe)
         {
-            RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = stdin != null, UseShellExecute = false,
+            RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, UseShellExecute = false,
             WorkingDirectory = workDir ?? Environment.CurrentDirectory, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
         };
+        foreach ((string key, string value) in env ?? new Dictionary<string, string>())
+        {
+            psi.Environment[key] = value;
+        }
         foreach (string a in args)
         {
             psi.ArgumentList.Add(a);
@@ -95,11 +108,14 @@ public static class ToolRunner
         p.ErrorDataReceived += (_, e) => { if (e.Data != null) { lock (output) { output.AppendLine(e.Data); } } };
         p.BeginOutputReadLine();
         p.BeginErrorReadLine();
+        // Ввод утилиты всегда свой и закрывается сразу: иначе она наследует stdin сервера MCP (канал протокола)
+        // и может ждать его или забрать сообщения клиента (так зависала настройка CMake).
         if (stdin != null)
         {
             p.StandardInput.Write(stdin);
-            p.StandardInput.Close();
         }
+
+        p.StandardInput.Close();
 
         if (!p.WaitForExit(timeoutSeconds * 1000))
         {
