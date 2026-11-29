@@ -52,6 +52,17 @@ public static class DesignSource
             return new FirmwareDesign { Blocks = d.Blocks, SourceRate = r.SourceRate, Origin = "design.json: " + Path.GetFileName(Path.GetDirectoryName(r.DesignPath)) };
         }
 
+        if (r.Filter is { B.Length: > 0 } fir && (fir.A is null || fir.A.Length == 0 || fir.A is [1.0]))
+        {
+            // КИХ: одно звено fir (P = Q = 1) с коэффициентами в Q16 — без перевода в звенья через корни длинного полинома
+            if (!(fir.SampleRate > 0))
+            {
+                throw new SpecificationException("Для КИХ-фильтра нужна частота дискретизации sampleRate, Гц.");
+            }
+
+            return DesignBuilder.FromFir(fir.B, fir.SampleRate);
+        }
+
         if (r.Filter != null)
         {
             ResolvedFilter f = FilterSource.Resolve(r.Filter);

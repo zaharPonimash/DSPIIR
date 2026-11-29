@@ -30,6 +30,7 @@ public sealed class FirmwareTools
     private const string Stages = "Звенья цепочки для scheme = chain (как в resampler_design)";
     private const string Fs = "Для БИХ: частота дискретизации, Гц";
     private const string Sos = "Для БИХ: звенья [[b0, b1, b2, a0, a1, a2], ...]";
+    private const string FirTaps = "Для КИХ: коэффициенты h из fir_design (одно звено fir без изменения частоты, Q16); нужна sampleRate";
     private const string Family = "Для БИХ: тип (butterworth, chebyshev1, chebyshev2, elliptic, bessel)";
     private const string BandType = "Для БИХ: вид полосы (lowpass, highpass, bandpass, bandstop)";
     private const string Pass = "Для БИХ: границы пропускания, Гц";
@@ -66,6 +67,7 @@ public sealed class FirmwareTools
         [ToolParameter(Stages, Required = false)][Description(Stages)] ChainStage[]? stages = null,
         [ToolParameter(Fs, Required = false)][Description(Fs)] double sampleRate = 0,
         [ToolParameter(Sos, Required = false)][Description(Sos)] double[][]? sos = null,
+        [ToolParameter(FirTaps, Required = false)][Description(FirTaps)] double[]? firTaps = null,
         [ToolParameter(Family, Required = false)][Description(Family)] string? family = null,
         [ToolParameter(BandType, Required = false)][Description(BandType)] string? bandType = null,
         [ToolParameter(Pass, Required = false)][Description(Pass)] double[]? passEdges = null,
@@ -77,7 +79,7 @@ public sealed class FirmwareTools
         ToolJson.Run(() =>
         {
             FirmwareDesign d = DesignSource.Resolve(Request(structure, scheme, designPath, sourceRate, targetRate, band, attenuationDb, cicStages, correctorTaps,
-                farrowOrder, m, l2, stages, sampleRate, sos, family, bandType, passEdges, stopEdges, rippleDb, iirAttenuationDb, order, cutoff));
+                farrowOrder, m, l2, stages, sampleRate, sos, family, bandType, passEdges, stopEdges, rippleDb, iirAttenuationDb, order, cutoff, firTaps));
             return new { design = d.Origin, blocks = DesignSource.Summary(d), estimate = DesignModel.Estimate(d, BoardCatalog.Get(board)) };
         });
 
@@ -105,6 +107,7 @@ public sealed class FirmwareTools
         [ToolParameter(Stages, Required = false)][Description(Stages)] ChainStage[]? stages = null,
         [ToolParameter(Fs, Required = false)][Description(Fs)] double sampleRate = 0,
         [ToolParameter(Sos, Required = false)][Description(Sos)] double[][]? sos = null,
+        [ToolParameter(FirTaps, Required = false)][Description(FirTaps)] double[]? firTaps = null,
         [ToolParameter(Family, Required = false)][Description(Family)] string? family = null,
         [ToolParameter(BandType, Required = false)][Description(BandType)] string? bandType = null,
         [ToolParameter(Pass, Required = false)][Description(Pass)] double[]? passEdges = null,
@@ -123,7 +126,7 @@ public sealed class FirmwareTools
             }
 
             FirmwareDesign d = DesignSource.Resolve(Request(structure, scheme, designPath, sourceRate, targetRate, band, attenuationDb, cicStages, correctorTaps,
-                farrowOrder, m, l2, stages, sampleRate, sos, family, bandType, passEdges, stopEdges, rippleDb, iirAttenuationDb, order, cutoff));
+                farrowOrder, m, l2, stages, sampleRate, sos, family, bandType, passEdges, stopEdges, rippleDb, iirAttenuationDb, order, cutoff, firTaps));
             string dir = Path.GetFullPath(outputDir ?? Path.Combine(ToolSettings.Load().Work, "projects", $"{name}_{lang}"));
             if (Directory.Exists(dir) && Directory.EnumerateFileSystemEntries(dir).Any() && outputDir == null)
             {
@@ -201,6 +204,7 @@ public sealed class FirmwareTools
         [ToolParameter(Stages, Required = false)][Description(Stages)] ChainStage[]? stages = null,
         [ToolParameter(Fs, Required = false)][Description(Fs)] double sampleRate = 0,
         [ToolParameter(Sos, Required = false)][Description(Sos)] double[][]? sos = null,
+        [ToolParameter(FirTaps, Required = false)][Description(FirTaps)] double[]? firTaps = null,
         [ToolParameter(Family, Required = false)][Description(Family)] string? family = null,
         [ToolParameter(BandType, Required = false)][Description(BandType)] string? bandType = null,
         [ToolParameter(Pass, Required = false)][Description(Pass)] double[]? passEdges = null,
@@ -212,7 +216,7 @@ public sealed class FirmwareTools
         ToolJson.Run(() =>
         {
             FirmwareDesign d = DesignSource.Resolve(Request(structure, scheme, designPath, sourceRate, targetRate, band, attenuationDb, cicStages, correctorTaps,
-                farrowOrder, m, l2, stages, sampleRate, sos, family, bandType, passEdges, stopEdges, rippleDb, iirAttenuationDb, order, cutoff));
+                farrowOrder, m, l2, stages, sampleRate, sos, family, bandType, passEdges, stopEdges, rippleDb, iirAttenuationDb, order, cutoff, firTaps));
             ToneSignal s = TestSignals.Resolve(signal, tones, null, null);
             int[] x = [.. s.Sample(d.SourceRate, duration).Select(v => (int)Math.Round(v * 65536.0))];
             return new { design = d.Origin, inputSamples = x.Length, result = Toolchains.VerifyOnHost(d, name, x) };
@@ -251,6 +255,7 @@ public sealed class FirmwareTools
         [ToolParameter(Stages, Required = false)][Description(Stages)] ChainStage[]? stages = null,
         [ToolParameter(Fs, Required = false)][Description(Fs)] double sampleRate = 0,
         [ToolParameter(Sos, Required = false)][Description(Sos)] double[][]? sos = null,
+        [ToolParameter(FirTaps, Required = false)][Description(FirTaps)] double[]? firTaps = null,
         [ToolParameter(Family, Required = false)][Description(Family)] string? family = null,
         [ToolParameter(BandType, Required = false)][Description(BandType)] string? bandType = null,
         [ToolParameter(Pass, Required = false)][Description(Pass)] double[]? passEdges = null,
@@ -262,7 +267,7 @@ public sealed class FirmwareTools
         ToolJson.Run(() =>
         {
             FirmwareDesign d = DesignSource.Resolve(Request(structure, scheme, designPath, sourceRate, targetRate, band, attenuationDb, cicStages, correctorTaps,
-                farrowOrder, m, l2, stages, sampleRate, sos, family, bandType, passEdges, stopEdges, rippleDb, iirAttenuationDb, order, cutoff));
+                farrowOrder, m, l2, stages, sampleRate, sos, family, bandType, passEdges, stopEdges, rippleDb, iirAttenuationDb, order, cutoff, firTaps));
             return new { design = d.Origin, blocks = DesignSource.Summary(d), result = BoardRunner.Run(d, name, BoardCatalog.Get(board), port, Math.Max(2, passes)) };
         });
 
@@ -287,6 +292,7 @@ public sealed class FirmwareTools
         [ToolParameter(P, Required = false)][Description(P)] int farrowOrder = 3,
         [ToolParameter(Fs, Required = false)][Description(Fs)] double sampleRate = 0,
         [ToolParameter(Sos, Required = false)][Description(Sos)] double[][]? sos = null,
+        [ToolParameter(FirTaps, Required = false)][Description(FirTaps)] double[]? firTaps = null,
         [ToolParameter(Family, Required = false)][Description(Family)] string? family = null,
         [ToolParameter(BandType, Required = false)][Description(BandType)] string? bandType = null,
         [ToolParameter(Pass, Required = false)][Description(Pass)] double[]? passEdges = null,
@@ -296,14 +302,16 @@ public sealed class FirmwareTools
         [ToolParameter(Order, Required = false)][Description(Order)] int order = 0,
         [ToolParameter(Cutoff, Required = false)][Description(Cutoff)] double[]? cutoff = null) =>
         ToolJson.Run(() => CoefficientExport.Export(Request(structure, scheme, designPath, sourceRate, targetRate, band, attenuationDb, cicStages, correctorTaps,
-            farrowOrder, 2, 31, null, sampleRate, sos, family, bandType, passEdges, stopEdges, rippleDb, iirAttenuationDb, order, cutoff), format, name, path));
+            farrowOrder, 2, 31, null, sampleRate, sos, family, bandType, passEdges, stopEdges, rippleDb, iirAttenuationDb, order, cutoff, null), format, name, path));
 
     private static DesignRequest Request(string? structure, string? scheme, string? designPath, int sourceRate, int targetRate, double band, double a,
         int k, int o, int p, int m, int l2, ChainStage[]? stages, double sampleRate, double[][]? sos, string? family, string? bandType, double[]? pass,
-        double[]? stop, double ripple, double atten, int order, double[]? cutoff)
+        double[]? stop, double ripple, double atten, int order, double[]? cutoff, double[]? firTaps)
     {
         bool iir = sos is { Length: > 0 } || family != null;
-        FilterInput? f = iir ? new FilterInput(sampleRate, sos, family, bandType, pass, stop, ripple, atten, order, cutoff) : null;
+        FilterInput? f = firTaps is { Length: > 0 }
+            ? new FilterInput(sampleRate, B: firTaps, A: [1.0])
+            : iir ? new FilterInput(sampleRate, sos, family, bandType, pass, stop, ripple, atten, order, cutoff) : null;
         return new DesignRequest(designPath, structure, scheme, sourceRate, targetRate, band, a, k, o, p, m, l2, stages, f);
     }
 }

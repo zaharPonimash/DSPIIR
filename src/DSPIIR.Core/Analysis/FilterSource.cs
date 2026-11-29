@@ -127,13 +127,17 @@ public static class FilterSource
             // Корни ищутся численно: кратный корень (например двойной нуль в −1 у КИХ [0,25; 0,5; 0,25]) приходит парой
             // −1 ± 8·10⁻⁹i, не строго сопряженной, и TfToSos ее отвергает. Почти вещественные корни делаются вещественными,
             // пары — строго сопряженными; усиление b[0]/a[0] сохраняется.
-            tf = new TransferFunction(Conjugate(tf.Zeros), Conjugate(tf.Poles), b[0] / a[0]);
+            // TfToZp AIF сходится только для приведенного полинома: делим на старший коэффициент
+            tf = new TransferFunction(Conjugate(Roots(b)), Conjugate(Roots(a)), b[0] / a[0]);
         }
 
         TransferFunction[] sections = DesignFilter.TfToSos(tf);
         double[][] rows = [.. sections.Select(s => Pad3(s.Numerator).Concat(Pad3(s.Denominator)).ToArray())];
         return FromRows(rows);
     }
+
+    /// <summary>Корни полинома по степеням z^-1 (TfToZp AIF после деления на старший коэффициент).</summary>
+    private static ComplexDiscreteSignal Roots(double[] p) => TransferFunction.TfToZp([.. p.Select(v => v / p[0])], 20000);
 
     /// <summary>Корни с мнимой частью меньше 1e-6·max(1, |z|) — вещественные; остальные с im &gt; 0 в паре с ближайшим im &lt; 0, пара строго сопряжена.</summary>
     private static ComplexDiscreteSignal Conjugate(ComplexDiscreteSignal roots)

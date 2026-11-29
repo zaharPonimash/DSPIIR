@@ -187,7 +187,9 @@ public sealed partial class MainWindow
             return null;
         }
 
-        return new Dictionary<string, object?> { ["sampleRate"] = (double)_project.Fd, ["sos"] = f.GetProperty("sos") };
+        return f.TryGetProperty("h", out JsonElement h)
+            ? new Dictionary<string, object?> { ["sampleRate"] = (double)_project.Fd, ["firTaps"] = h }
+            : new Dictionary<string, object?> { ["sampleRate"] = (double)_project.Fd, ["sos"] = f.GetProperty("sos") };
     }
 
     private string SpecLine() => _what.SelectedIndex == 0

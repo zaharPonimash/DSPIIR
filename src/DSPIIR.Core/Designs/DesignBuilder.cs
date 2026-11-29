@@ -187,6 +187,12 @@ public static class DesignBuilder
         return new FirmwareDesign { Blocks = [new FirmwareBlock { Type = "sos", Sos = rows }], SourceRate = sampleRate, Origin = origin };
     }
 
+    /// <summary>КИХ-фильтр (из fir_design) как одно звено fir без изменения частоты (P = Q = 1), коэффициенты в Q16.</summary>
+    public static FirmwareDesign FromFir(double[] h, double sampleRate) => new()
+    {
+        Blocks = [Fir(1, 1, new Vector(h))], SourceRate = sampleRate, Origin = $"КИХ-фильтр, {h.Length} коэффициентов",
+    };
+
     private static IEnumerable<FirmwareBlock> Pph(int fs, int ft, double band, double a)
     {
         var fr = new Rational(ft, fs);

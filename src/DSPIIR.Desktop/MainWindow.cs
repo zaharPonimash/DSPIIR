@@ -145,9 +145,19 @@ public sealed partial class MainWindow : Window
         iir.Items.Add(bq);
         menu.Items.Add(iir);
 
-        MenuItem fir = Item("По ТЗ (будет на этапе C)");
-        fir.IsEnabled = false;
-        menu.Items.Add(Need(Item("КИХ фильтр", fir)));
+        var fir = Need(Item("КИХ фильтр"));
+        foreach (string method in new[] { "kaiser", "equiripple", "hamming", "hann", "blackman", "rectangular" })
+        {
+            var f = Item(Ui.FamilyTitle("fir:" + method));
+            foreach (string band in bands)
+            {
+                f.Items.Add(Item(Ui.BandTitle(band), () => Design("fir:" + method, band)));
+            }
+
+            fir.Items.Add(f);
+        }
+
+        menu.Items.Add(fir);
 
         menu.Items.Add(Item("Тракт ПЧД", Item("Синтез и моделирование", () => { _tabs.SelectedIndex = 1; return Task.CompletedTask; })));
         menu.Items.Add(Item("Код для платы", Item("Генерация, сборка, запуск на плате", () => { _tabs.SelectedIndex = 2; return Task.CompletedTask; })));
@@ -345,6 +355,23 @@ public sealed partial class MainWindow : Window
         }
 
         _spec = spec;
+        if (spec.IsFir)
+        {
+            Dictionary<string, object?> fa = SpecArgs(spec);
+            fa.Remove("family");
+            fa["method"] = spec.Method;
+            fa["taps"] = spec.Taps;
+            JsonElement? fr = await Show(_filterOut, "fir_design", fa, FormatFir);
+            if (fr is JsonElement fe)
+            {
+                _filter = fe;
+                _filterTitle = $"{Ui.FamilyTitle(spec.Family)}, {Ui.BandTitle(spec.BandType)}, N = {fe.GetProperty("taps").GetInt32()}";
+                DrawFir(fe, "phase");
+            }
+
+            return;
+        }
+
         string kind = spec.BandType == "bandpass" ? "bandpass" : spec.BandType;
         JsonElement? r = spec.IsBiquad
             ? await Show(_filterOut, "biquad_design", new Dictionary<string, object?>
@@ -395,6 +422,12 @@ public sealed partial class MainWindow : Window
     /// <summary>АЧХ, ФЧХ и полюсы; четвертый график — по пункту меню (ГВЗ или импульсная характеристика).</summary>
     private async Task Analyze(string fourth)
     {
+        if (_filter is JsonElement fir && fir.TryGetProperty("h", out _))
+        {
+            DrawFir(fir, fourth); // КИХ: характеристики уже в ответе fir_design (по БПФ), повторный анализ не нужен
+            return;
+        }
+
         if (FilterArgs() is not { } args)
         {
             return;
@@ -428,6 +461,33 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// <summary>КИХ из ответа fir_design: АЧХ, развернутая ФЧХ (линейная), нули (полюсы КИХ все в нуле), импульсная характеристика или ГВЗ.</summary>
+    private void DrawFir(JsonElement e, string fourth)
+    {
+        double[] f = Plots.D(e.GetProperty("frequencies"));
+        _amp = [("АЧХ", f, Plots.D(e.GetProperty("magnitudeDb")), Plots.D(e.GetProperty("magnitude")), Plots.Blue)];
+        DrawAmplitude();
+        Plots.Lines(_filterCharts[1], "ФЧХ (развернутая, линейная): " + _filterTitle, "Частота [Гц]", "Фаза [Град]",
+            ("ФЧХ", f, Plots.D(e.GetProperty("phaseUnwrappedDeg")), Plots.Red));
+        // Все полюсы КИХ — в нуле (кратности N − 1); пустой набор точек график AIF не масштабирует
+        using (var origin = JsonDocument.Parse("[[0,0]]"))
+        {
+            Plots.ZeroPole(_filterCharts[2], e.GetProperty("zeros"), origin.RootElement.Clone());
+        }
+
+        double[] h = Plots.D(e.GetProperty("h"));
+        if (fourth == "gd")
+        {
+            double d = e.GetProperty("delaySamples").GetDouble();
+            Plots.Lines(_filterCharts[3], "Групповая задержка (постоянная)", "Частота [Гц]", "отсчетов", ("ГВЗ", [f[0], f[^1]], [d, d], Plots.Green));
+        }
+        else
+        {
+            double[] k = [.. Enumerable.Range(0, h.Length).Select(i => (double)i)];
+            Plots.Lines(_filterCharts[3], "Импульсная характеристика (коэффициенты h)", "отсчет", "", ("h", k, h, Plots.Blue));
+        }
+    }
+
     /// <summary>АЧХ в дБ (с отсечкой −120 дБ) или в разах — по переключателю.</summary>
     private void DrawAmplitude()
     {
@@ -444,6 +504,13 @@ public sealed partial class MainWindow : Window
 
     private async Task Quantize()
     {
+        if (_spec is { IsFir: true })
+        {
+            _filterOut.Text = "Для КИХ-фильтра квантование Q16 проверяется на вкладке «Код для платы» → «Что переводить в код: фильтр проекта» → " +
+                "«4. Сверить C с моделью»: коэффициенты в Q16, сверка отсчет в отсчет.";
+            return;
+        }
+
         if (FilterArgs() is not { } args)
         {
             return;
@@ -468,11 +535,19 @@ public sealed partial class MainWindow : Window
     {
         if (_spec is not { IsBiquad: false } s)
         {
-            _filterOut.Text = "Порядки сравниваются по ТЗ: сначала рассчитайте фильтр по ТЗ в меню «БИХ фильтр».";
+            _filterOut.Text = "Порядки сравниваются по ТЗ: сначала рассчитайте фильтр по ТЗ в меню «БИХ фильтр» или «КИХ фильтр».";
             return;
         }
 
-        await Show(_filterOut, "iir_order", SpecArgs(s), FormatOrders);
+        Dictionary<string, object?> args = SpecArgs(s);
+        args.Remove("family");
+        if (s.IsFir)
+        {
+            await Show(_filterOut, "fir_order", args, FormatFirOrders);
+            return;
+        }
+
+        await Show(_filterOut, "iir_order", args, FormatOrders);
     }
 
     private async Task SaveFilter()

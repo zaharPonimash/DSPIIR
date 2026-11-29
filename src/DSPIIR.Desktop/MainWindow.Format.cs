@@ -186,6 +186,53 @@ public sealed partial class MainWindow
         return sb.ToString();
     }
 
+    private static string FormatFir(JsonElement r)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"КИХ, метод {r.GetProperty("method").GetString()}, {r.GetProperty("bandType").GetString()}: N = {G(r, "taps")} коэффициентов (порядок {r.GetProperty("taps").GetInt32() - 1}), Fs = {G(r, "sampleRate")} Гц");
+        if (r.GetProperty("beta").ValueKind == JsonValueKind.Number)
+        {
+            sb.AppendLine($"Окно Кайзера: β = {F(r.GetProperty("beta").GetDouble(), "0.####")}");
+        }
+
+        sb.AppendLine($"Частоты среза: {string.Join("; ", r.GetProperty("cutoff").EnumerateArray().Select(c => F(c.GetDouble(), "0.##")))} Гц; задержка {F(r.GetProperty("delaySamples").GetDouble(), "0.#")} отсчетов");
+        JsonElement c = r.GetProperty("check");
+        sb.AppendLine($"Неравномерность в полосе: {F(c.GetProperty("passbandRippleDb").GetDouble(), "0.0000")} дБ; затухание: {F(c.GetProperty("stopbandAttenuationDb").GetDouble(), "0.00")} дБ");
+        sb.AppendLine($"ТЗ выполнено: {(c.GetProperty("satisfied").GetBoolean() ? "да" : "нет")}");
+        if (r.GetProperty("note").ValueKind == JsonValueKind.String)
+        {
+            sb.AppendLine("Примечание: " + r.GetProperty("note").GetString());
+        }
+
+        JsonElement ops = r.GetProperty("operationsPerSample");
+        sb.AppendLine($"На отсчет: умножений {G(ops, "multiplications")}, сложений {G(ops, "additions")}");
+        sb.AppendLine();
+        sb.AppendLine("Коэффициенты h:");
+        double[] h = [.. r.GetProperty("h").EnumerateArray().Select(v => v.GetDouble())];
+        for (int i = 0; i < h.Length; i += 4)
+        {
+            sb.AppendLine("  " + string.Join("  ", h.Skip(i).Take(4).Select(v => v.ToString("+0.000000000;-0.000000000", Ru))));
+        }
+
+        return sb.ToString();
+    }
+
+    private static string FormatFirOrders(JsonElement r)
+    {
+        var sb = new StringBuilder("Метод         По формуле  ТЗ выполнено при  Затухание, дБ" + Environment.NewLine);
+        foreach (JsonElement row in r.EnumerateArray())
+        {
+            string taps = row.GetProperty("taps").ValueKind == JsonValueKind.Number ? G(row, "taps") : "—";
+            sb.AppendLine($"{row.GetProperty("method").GetString()!.PadRight(14)}{G(row, "estimatedTaps"),10}  {taps,16}  {F(row.GetProperty("attenuationDb").GetDouble(), "0.0"),13}");
+            if (row.GetProperty("note").ValueKind == JsonValueKind.String)
+            {
+                sb.AppendLine("    " + row.GetProperty("note").GetString());
+            }
+        }
+
+        return sb.ToString();
+    }
+
     private static string FormatOrders(JsonElement r)
     {
         var sb = new StringBuilder("Тип           Порядок  Звеньев  Частоты среза, Гц" + Environment.NewLine);

@@ -22,8 +22,18 @@ public sealed class FilterSpec
     /// <summary>Добротность биквада.</summary>
     public double Q { get; set; } = 0.7071067811865476;
 
+    /// <summary>Число коэффициентов КИХ; 0 — по ТЗ.</summary>
+    public int Taps { get; set; }
+
     [JsonIgnore]
     public bool IsBiquad => Family == "biquad";
+
+    /// <summary>КИХ: Family = "fir:&lt;метод&gt;" (kaiser, equiripple, hamming, hann, blackman, rectangular).</summary>
+    [JsonIgnore]
+    public bool IsFir => Family.StartsWith("fir:", StringComparison.Ordinal);
+
+    [JsonIgnore]
+    public string Method => IsFir ? Family[4..] : Family;
 }
 
 /// <summary>

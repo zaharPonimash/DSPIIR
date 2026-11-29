@@ -54,7 +54,7 @@ public sealed class FilterSpecDialog : Window
 {
     private readonly FilterSpec _spec;
     private readonly TextBox _pass = new() { Width = 200 }, _stop = new() { Width = 200 };
-    private readonly TextBox _ripple = new() { Width = 200 }, _atten = new() { Width = 200 }, _q = new() { Width = 200 };
+    private readonly TextBox _ripple = new() { Width = 200 }, _atten = new() { Width = 200 }, _q = new() { Width = 200 }, _taps = new() { Width = 200 };
     private readonly TextBlock _check = new() { Foreground = Brushes.Firebrick, TextWrapping = TextWrapping.Wrap };
 
     public FilterSpecDialog(FilterSpec spec, int fd)
@@ -74,6 +74,7 @@ public sealed class FilterSpecDialog : Window
         _ripple.Text = spec.RippleDb.ToString(CultureInfo.InvariantCulture);
         _atten.Text = spec.AttenuationDb.ToString(CultureInfo.InvariantCulture);
         _q.Text = spec.Q.ToString("0.####", CultureInfo.InvariantCulture);
+        _taps.Text = spec.Taps.ToString(CultureInfo.InvariantCulture);
 
         var ok = new Button { Content = "OK", Width = 100 };
         ok.Click += (_, _) => Accept(two);
@@ -87,6 +88,7 @@ public sealed class FilterSpecDialog : Window
                 Ui.Row(two ? "Границы пропускания f1; f2, Гц" : "Граница пропускания fPass, Гц", _pass),
                 Ui.Row(two ? "Границы задерживания f1; f2, Гц" : "Граница задерживания fStop, Гц", _stop),
                 Ui.Row("Неравномерность aPass, дБ", _ripple), Ui.Row("Затухание aStop, дБ", _atten),
+                .. (spec.IsFir ? new[] { Ui.Row("Число коэффициентов (0 — по ТЗ)", _taps) } : []),
             ];
         Content = Ui.Dialog([.. rows, _check, Ui.Buttons(ok, cancel)]);
     }
@@ -121,6 +123,7 @@ public sealed class FilterSpecDialog : Window
             _spec.RippleDb = Ui.Number(_ripple.Text);
             _spec.AttenuationDb = Ui.Number(_atten.Text);
             _spec.Q = Ui.Number(_q.Text);
+            _spec.Taps = (int)Ui.Number(_taps.Text);
             Close(_spec);
         }
         catch (FormatException)
@@ -143,6 +146,12 @@ internal static class Ui
         "chebyshev2" => "Фильтр Чебышёва II-го рода",
         "elliptic" => "Эллиптический фильтр",
         "biquad" => "Биквадратный фильтр",
+        "fir:kaiser" => "КИХ, окно Кайзера",
+        "fir:equiripple" => "КИХ, равноволновый (Паркс — Макклеллан)",
+        "fir:hamming" => "КИХ, окно Хэмминга",
+        "fir:hann" => "КИХ, окно Ханна",
+        "fir:blackman" => "КИХ, окно Блэкмана",
+        "fir:rectangular" => "КИХ, прямоугольное окно",
         _ => family,
     };
 

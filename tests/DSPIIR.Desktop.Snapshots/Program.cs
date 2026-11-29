@@ -60,6 +60,15 @@ await session.Dispatch(async () =>
     Snap.Save(w, outDir, "04c-filter-linear-scale.png");
     w.SetLinearAmplitude(false);
 
+    // КИХ: равноволновый ФНЧ и окно Кайзера ПФ по ТЗ
+    await w.DesignFilter(new FilterSpec { Family = "fir:equiripple", BandType = "lowpass", PassEdges = [45], StopEdges = [55], RippleDb = 1, AttenuationDb = 40 });
+    await Snap.Settle();
+    Snap.Save(w, outDir, "04d-fir-equiripple-lowpass.png");
+    await w.DesignFilter(new FilterSpec { Family = "fir:kaiser", BandType = "bandpass", PassEdges = [100, 150], StopEdges = [80, 170], RippleDb = 0.5, AttenuationDb = 60 });
+    await Snap.Settle();
+    Snap.Save(w, outDir, "04e-fir-kaiser-bandpass.png");
+    await w.DesignFilter(spec);
+
     // Сохранение и загрузка фильтра в формате DSPIIR 1.0
     string file = Path.Combine(Path.GetTempPath(), "dspiir-snap-lp600.ai_fr_filter");
     await w.SaveFilterTo(file);
