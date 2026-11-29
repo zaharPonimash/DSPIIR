@@ -1,0 +1,11 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>12.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Корень AIFramework3: отдельный worktree на зафиксированном коммите (см. README). -->
+    <AifRoot Condition="'$(AifRoot)' == ''">$(MSBuildThisFileDirectory)..\AIF3-srcsynth\</AifRoot>
+    <AifSrc>$(AifRoot)src\</AifSrc>
+  </PropertyGroup>
+</Project>

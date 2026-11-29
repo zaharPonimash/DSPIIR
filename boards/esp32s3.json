@@ -1,0 +1,33 @@
+{
+  "id": "esp32s3",
+  "name": "ESP32-S3 (Xtensa LX7)",
+  "clock_hz": 240000000,
+  "cores": 2,
+  "mul32_cycles": null,
+  "mul64_instruction": null,
+  "hw_divider_cycles": null,
+  "fpu": "одинарная точность",
+  "ram_bytes": 524288,
+  "languages": [
+    "c_esp_idf",
+    "c_arduino",
+    "micropython"
+  ],
+  "w_est": null,
+  "w_note": "такты в открытой документации не приводятся; требуется измерение по регистру CCOUNT",
+  "flash_bytes": 8388608,
+  "core": "Xtensa LX7",
+  "word_bits": 32,
+  "dsp_instructions": true,
+  "mac": true,
+  "toolchains": [
+    "ESP-IDF",
+    "arduino-cli esp32:esp32",
+    "MicroPython"
+  ],
+  "arduino_fqbn": "esp32:esp32:esp32s3",
+  "flash_tool": "esptool",
+  "usb_vid_pid": [
+    "303A:1001"
+  ]
+}

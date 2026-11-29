@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>DSPIIR.Desktop</RootNamespace>
+    <AssemblyName>dspiir</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <!-- Клиент MCP: только протокол и графики AIF, без DSPIIR.Core и без расчетов. -->
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.12" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.12" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.12" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.12" />
+    <PackageReference Include="ModelContextProtocol.Core" Version="1.2.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Сервер собирается вместе с клиентом и запускается им как отдельный процесс. -->
+    <ProjectReference Include="..\DSPIIR.Mcp\DSPIIR.Mcp.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="$(AifSrc)AI.Charts.Avalonia\AI.Charts.Avalonia.csproj" />
+  </ItemGroup>
+  <!-- Сервер кладется в папку mcp рядом с dspiir.exe: клиент запускает его при старте из любой папки. -->
+  <Target Name="CopyMcpServer" AfterTargets="Build">
+    <ItemGroup>
+      <McpServerFiles Include="$(MSBuildThisFileDirectory)..\DSPIIR.Mcp\bin\$(Configuration)\$(TargetFramework)\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(McpServerFiles)" DestinationFiles="@(McpServerFiles->'$(OutDir)mcp\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

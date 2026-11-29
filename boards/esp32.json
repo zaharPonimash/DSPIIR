@@ -1,0 +1,34 @@
+{
+  "id": "esp32",
+  "name": "ESP32 (Xtensa LX6)",
+  "clock_hz": 240000000,
+  "cores": 2,
+  "mul32_cycles": null,
+  "mul64_instruction": null,
+  "hw_divider_cycles": null,
+  "fpu": "одинарная точность",
+  "ram_bytes": 532480,
+  "languages": [
+    "c_esp_idf",
+    "c_arduino",
+    "micropython"
+  ],
+  "w_est": null,
+  "w_note": "такты в открытой документации не приводятся; требуется измерение по регистру CCOUNT",
+  "flash_bytes": 4194304,
+  "core": "Xtensa LX6",
+  "word_bits": 32,
+  "dsp_instructions": false,
+  "mac": true,
+  "toolchains": [
+    "ESP-IDF",
+    "arduino-cli esp32:esp32",
+    "MicroPython"
+  ],
+  "arduino_fqbn": "esp32:esp32:esp32",
+  "flash_tool": "esptool",
+  "usb_vid_pid": [
+    "10C4:EA60",
+    "1A86:7523"
+  ]
+}

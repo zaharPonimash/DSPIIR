@@ -1,0 +1,14 @@
+{
+  // Пути к утилитам; пусто — поиск в PATH. Утилита не найдена — инструмент сообщает, что поставить.
+  "arduinoCli": "C:/Users/ZZZ/mcu_tools/arduino-cli/arduino-cli.exe",
+  "vcvars": "C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Auxiliary/Build/vcvars64.bat",
+  "picotool": "",
+  "esptool": "",
+  "openocd": "",
+  "avrdude": "",
+  "mpremote": "",
+  "python": "",
+  // Порты, с которыми разрешено работать инструментам отладки на платах (этап 3а).
+  "allowedPorts": ["COM8"],
+  "workDir": ""
+}

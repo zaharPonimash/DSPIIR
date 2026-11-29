@@ -1,0 +1,45 @@
+{
+  "id": "rp2040",
+  "name": "Raspberry Pi RP2040 (Cortex-M0+)",
+  "clock_hz": 200000000,
+  "cores": 2,
+  "mul32_cycles": 1,
+  "mul64_instruction": false,
+  "hw_divider_cycles": 8,
+  "fpu": "нет (программная плавающая точка)",
+  "ram_bytes": 270336,
+  "languages": [
+    "c_pico_sdk",
+    "c_arduino",
+    "micropython"
+  ],
+  "w_est": {
+    "add": 9.5,
+    "shift": 153.6,
+    "div": 199.5,
+    "mul_q16": 44.6
+  },
+  "w_note": "веса откалиброваны по потактовому моделированию сформированных программ (сборка -O2); вес сдвига включает накладные расходы на формирование выходного отсчета блока",
+  "flash_bytes": 2097152,
+  "w_doc": {
+    "add": 1,
+    "shift": 1,
+    "div": 9,
+    "mul_q16": 10
+  },
+  "core": "ARM Cortex-M0+",
+  "word_bits": 32,
+  "dsp_instructions": false,
+  "mac": false,
+  "toolchains": [
+    "arduino-cli rp2040:rp2040 (arm-none-eabi-gcc)",
+    "Pico SDK (cmake)",
+    "MicroPython"
+  ],
+  "arduino_fqbn": "rp2040:rp2040:rpipico",
+  "flash_tool": "uf2/picotool",
+  "usb_vid_pid": [
+    "2E8A:000A",
+    "2E8A:0003"
+  ]
+}

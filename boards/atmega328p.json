@@ -1,0 +1,41 @@
+{
+  "id": "atmega328p",
+  "name": "ATmega328P (AVR, Arduino Uno)",
+  "clock_hz": 16000000,
+  "cores": 1,
+  "mul32_cycles": null,
+  "mul64_instruction": false,
+  "hw_divider_cycles": null,
+  "fpu": "нет",
+  "ram_bytes": 2048,
+  "languages": [
+    "c_arduino"
+  ],
+  "w_est": {
+    "add": 48.2,
+    "shift": 958.4,
+    "div": 3117.4,
+    "mul_q16": 249.0
+  },
+  "w_note": "веса откалиброваны по потактовому моделированию сформированных программ (сборка -O2); вес сдвига включает накладные расходы на формирование выходного отсчета блока",
+  "flash_bytes": 32768,
+  "w_doc": {
+    "add": 4,
+    "shift": 4,
+    "div": 600,
+    "mul_q16": 64
+  },
+  "core": "AVR 8 бит",
+  "word_bits": 8,
+  "dsp_instructions": false,
+  "mac": false,
+  "toolchains": [
+    "arduino-cli arduino:avr (avr-gcc)"
+  ],
+  "arduino_fqbn": "arduino:avr:uno",
+  "flash_tool": "avrdude",
+  "usb_vid_pid": [
+    "2341:0043",
+    "1A86:7523"
+  ]
+}

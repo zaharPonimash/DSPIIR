@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>DSPIIR.Firmware</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\DSPIIR.Core\DSPIIR.Core.csproj" />
+    <PackageReference Include="System.IO.Ports" Version="10.0.3" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Шаблоны ядра C и модуль MicroPython копируются в проект платы байт в байт. -->
+    <EmbeddedResource Include="Templates\*" LogicalName="Templates/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\..\settings.json" Link="settings.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

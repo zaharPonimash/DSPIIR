@@ -1,0 +1,23 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DSPIIR.Core/DSPIIR.Core.csproj" />
+    <Project Path="src/DSPIIR.Desktop/DSPIIR.Desktop.csproj" />
+    <Project Path="src/DSPIIR.Firmware/DSPIIR.Firmware.csproj" />
+    <Project Path="src/DSPIIR.Mcp/DSPIIR.Mcp.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DSPIIR.Desktop.Snapshots/DSPIIR.Desktop.Snapshots.csproj" />
+    <Project Path="tests/DSPIIR.Tests/DSPIIR.Tests.csproj" />
+  </Folder>
+  <Project Path="../AIF3-srcsynth/src/AI.Algorithms/AI.Algorithms.csproj" />
+  <Project Path="../AIF3-srcsynth/src/AI.ClassicMath/AI.ClassicMath.csproj" />
+  <Project Path="../AIF3-srcsynth/src/AI.DataPrepaire/AI.DataPrepaire.csproj" />
+  <Project Path="../AIF3-srcsynth/src/AI.DSP/AI.DSP.csproj" />
+  <Project Path="../AIF3-srcsynth/src/AI.ExplainitALL/AI.ExplainitALL.csproj" />
+  <Project Path="../AIF3-srcsynth/src/AI.Fuzzy/AI.Fuzzy.csproj" />
+  <Project Path="../AIF3-srcsynth/src/AI.KNN/AI.KNN.csproj" />
+  <Project Path="../AIF3-srcsynth/src/AI.LLM/AI.LLM.csproj" />
+  <Project Path="../AIF3-srcsynth/src/AI.ML/AI.ML.csproj" />
+  <Project Path="../AIF3-srcsynth/src/AI.NLP/AI.NLP.csproj" />
+  <Project Path="../AIF3-srcsynth/src/AI/AI.csproj" />
+</Solution>

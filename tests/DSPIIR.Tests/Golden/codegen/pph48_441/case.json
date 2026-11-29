@@ -1,0 +1,1 @@
+{"name": "pph48_441", "structure": "ПФ", "Fs": 48000, "Ft": 44100, "band": 20000, "prm": {"A": 80}, "languages": ["c_generic", "micropython"], "cost": {"mul_q16": 5203800.0, "add": 5203800.0, "shift": 44100.0, "div": 0.0}, "cycles": {"rp2040": 288299340.0, "stm32f4": 20859300.0, "atmega328p": 1588834800.0}, "ram": 512, "flash": 69384}

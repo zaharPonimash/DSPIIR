@@ -1,0 +1,3 @@
+src/DSPIIR.Firmware/Templates/* -text
+tests/DSPIIR.Tests/Golden/codegen/** -text
+*.wav binary

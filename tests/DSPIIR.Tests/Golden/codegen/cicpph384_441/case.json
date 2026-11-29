@@ -1,0 +1,1 @@
+{"name": "cicpph384_441", "structure": "ИГФ+К+ПФ", "Fs": 384000, "Ft": 44100, "band": 4000, "prm": {"K": 4, "O": 31, "A": 60}, "languages": ["c_arduino", "micropython"], "cost": {"mul_q16": 1929000.0, "add": 5001000.0, "shift": 140100.0, "div": 0.0}, "cycles": {"rp2040": 155062260.0, "stm32f4": 10928100.0, "atmega328p": 855641040.0}, "ram": 332, "flash": 6004}

@@ -1,0 +1,36 @@
+{
+  "id": "stm32f4",
+  "name": "STM32F4 (Cortex-M4F)",
+  "clock_hz": 168000000,
+  "cores": 1,
+  "mul32_cycles": 1,
+  "mul64_instruction": true,
+  "hw_divider_cycles": "2-12",
+  "fpu": "одинарная точность",
+  "ram_bytes": 196608,
+  "languages": [
+    "c_arduino",
+    "c_generic"
+  ],
+  "w_est": {
+    "add": 1,
+    "shift": 1,
+    "div": 12,
+    "mul_q16": 3
+  },
+  "w_note": "mul_q16: SMLAL 1 такт + округление и сдвиг (оценка)",
+  "flash_bytes": 1048576,
+  "core": "ARM Cortex-M4F",
+  "word_bits": 32,
+  "dsp_instructions": true,
+  "mac": true,
+  "toolchains": [
+    "arduino-cli STMicroelectronics:stm32",
+    "CMSIS-DSP"
+  ],
+  "arduino_fqbn": "STMicroelectronics:stm32:GenF4",
+  "flash_tool": "openocd/st-link",
+  "usb_vid_pid": [
+    "0483:374B"
+  ]
+}

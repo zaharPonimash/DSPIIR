@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>DSPIIR.Mcp</RootNamespace>
+    <AssemblyName>dspiir-mcp</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\DSPIIR.Core\DSPIIR.Core.csproj" />
+    <ProjectReference Include="..\DSPIIR.Firmware\DSPIIR.Firmware.csproj" />
+    <ProjectReference Include="$(AifSrc)AI.LLM\AI.LLM.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+</Project>

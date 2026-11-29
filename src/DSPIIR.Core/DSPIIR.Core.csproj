@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>DSPIIR.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(AifSrc)AI.DSP\AI.DSP.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Профили плат: данные, а не код; копируются рядом со сборкой в папку boards. -->
+    <None Include="..\..\boards\*.json" Link="boards\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

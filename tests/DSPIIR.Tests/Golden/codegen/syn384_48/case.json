@@ -1,0 +1,1 @@
+{"name": "syn384_48", "structure": "ИГФ+К+Ф", "Fs": 384000, "Ft": 48000, "band": 20000, "prm": {"K": 4, "O": 31, "p": 3}, "languages": ["c_generic", "micropython"], "cost": {"mul_q16": 1488000.0, "add": 4560000.0, "shift": 96000.0, "div": 0.0}, "cycles": {"rp2040": 124430400.0, "stm32f4": 9120000.0, "atmega328p": 682310400.0}, "ram": 252, "flash": 124}
