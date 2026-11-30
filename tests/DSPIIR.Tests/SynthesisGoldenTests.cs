@@ -25,6 +25,7 @@ public sealed class SynthesisGoldenTests(McpServer server, ITestOutputHelper out
     {
         sourceRate = spec.GetProperty("Fs").GetInt32(), targetRate = spec.GetProperty("Ft").GetInt32(), band = spec.GetProperty("band").GetInt32(),
         snrDb = spec.GetProperty("snr_db").GetDouble(), board = spec.GetProperty("platform").GetString(), language = spec.GetProperty("language").GetString(),
+        prescreen = false, // сетка сверяется целиком; отсев по функционалу — в PrescreenGoldenTests
     });
 
     /// <summary>

@@ -14,8 +14,9 @@ namespace DSPIIR.Core.Synthesis;
 /// <param name="Board">Профиль платы (веса тактов, ОЗУ и флеш).</param>
 /// <param name="Language">Язык кода (для MicroPython загрузка по тактам не оценивается).</param>
 /// <param name="MaxLoad">Допустимая загрузка вычислителя (доля), по умолчанию 0,8.</param>
+/// <param name="Prescreen">Предварительный отсев по функционалу (2.15) в спектральной форме (п. 4.9); false — моделируются все допустимые варианты.</param>
 public sealed record SynthesisSpec(int SourceRate, int TargetRate, int Band, double SnrDb, string Board = "rp2040", string Language = "c_generic",
-    double MaxLoad = 0.8, int MaxTries = 5);
+    double MaxLoad = 0.8, int MaxTries = 5, bool Prescreen = true);
 
 /// <summary>Вариант сетки: структура методологии и параметры (ключи как в Python-версии: A, p, M, L2, K, O).</summary>
 public sealed record SynthesisVariant(string Structure, IReadOnlyDictionary<string, int> Parameters)
@@ -27,12 +28,15 @@ public sealed record SynthesisVariant(string Structure, IReadOnlyDictionary<stri
 public sealed record SynthesisRejection(string Structure, IReadOnlyDictionary<string, int> Parameters, string Stage, string Reason);
 
 /// <summary>Смоделированный вариант: ОСШ модели Q16 относительно стандартной схемы, затраты на плате.</summary>
+/// <param name="PredictedSnrDb">Оценка ОСШ по функционалу (2.15) в спектральной форме, без моделирования.</param>
 public sealed record SynthesisCandidate(string Structure, IReadOnlyDictionary<string, int> Parameters, double SnrDb, double? CyclesPerSecond,
-    double? Load, long RamBytes, long FlashBytes, IReadOnlyDictionary<string, double> OperationsPerSecond, bool MeetsSnr);
+    double? Load, long RamBytes, long FlashBytes, IReadOnlyDictionary<string, double> OperationsPerSecond, bool MeetsSnr, double? PredictedSnrDb = null);
 
 /// <summary>Проверка лучшего варианта на независимом сигнале (и с внеполосной составляющей при понижении частоты).</summary>
+/// <param name="PredictedIndependentDb">Оценка результата проверки по функционалу (2.15) до моделирования.</param>
+/// <param name="PredictedOutOfBandDb">То же для сигнала с внеполосной составляющей.</param>
 public sealed record SynthesisCheck(string Structure, IReadOnlyDictionary<string, int> Parameters, double SnrModelDb, double SnrIndependentDb,
-    double? SnrOutOfBandDb, bool Passed);
+    double? SnrOutOfBandDb, bool Passed, double? PredictedIndependentDb = null, double? PredictedOutOfBandDb = null);
 
 /// <summary>Шаг синтеза для протокола и статуса в клиенте.</summary>
 public sealed record SynthesisStep(string Step, string Text);
@@ -45,7 +49,7 @@ public sealed record SynthesisResult(SynthesisSpec Spec, string Result, int Grid
     IReadOnlyList<SynthesisCandidate> Simulated, IReadOnlyList<SynthesisCandidate> Candidates, int Overloaded,
     IReadOnlyList<SynthesisCheck> Tried, SynthesisCandidate? Chosen, IReadOnlyList<Dictionary<string, object>>? Blocks,
     SynthesisCandidate? BestOverloaded, IReadOnlyList<SynthesisStep> Protocol, string[] NotImplemented, double ElapsedMilliseconds,
-    SynthesisSpectra? Spectra = null);
+    SynthesisSpectra? Spectra = null, int Prescreened = 0, int SkippedBeforeVerification = 0);
 
 /// <summary>Спектры выбранного тракта на сигнале выбора (тоны в полосе B): вход и выход модели Q16, первые отсчеты выхода.</summary>
 public sealed record SynthesisSpectra(double[] Tones, Simulation.Spectrum Input, Simulation.Spectrum OutputQ16, double[] OutputHeadQ16);
@@ -53,8 +57,9 @@ public sealed record SynthesisSpectra(double[] Tones, Simulation.Spectrum Input,
 /// <summary>
 /// Синтез тракта ПЧД по ТЗ (методология диссертации, п. 2.5; перенос design.synthesize и srcsynth.run Python-версии):
 /// 1) сетка структур и параметров; 2) аналитический отсев: правило 1 (число каскадов ИГФ, (2.26)–(2.27)) и правило 2
-/// (допустимая частота для Фэрроу, (2.28)–(2.29)); 3) моделирование в Q16 и ОСШ относительно стандартной схемы на тестовом
-/// сигнале в полосе; 4) отсев по памяти (не более половины ОЗУ и флеш); 5) ранжирование по тактам на плате (без весов —
+/// (допустимая частота для Фэрроу, (2.28)–(2.29)); 2а) предварительный отсев по функционалу (2.15) в спектральной форме
+/// (п. 4.9, AIF SpectralLineModel): вариант не моделируется, если оценка ОСШ ниже требования более чем на 3 дБ;
+/// 3) моделирование в Q16 и ОСШ относительно идеального сигнала с поиском дробной задержки на тестовом сигнале в полосе; 4) отсев по памяти (не более половины ОЗУ и флеш); 5) ранжирование по тактам на плате (без весов —
 /// по умножениям) и отсев по загрузке; 6) проверка лучших на независимом сигнале и (при понижении частоты) с внеполосной
 /// составляющей. Расчеты — AIF (CicDesign, LagrangeKernel, ResamplingMetrics, ResamplerDesign) и модель схемы DSPIIR
 /// (побитно совпадает с кодом C).
@@ -63,6 +68,18 @@ public static class Synthesizer
 {
     private const double MaxSnrDb = 150;
     private const double Amplitude = 0.18;
+
+    /// <summary>Запас отсева по функционалу, дБ (PRESCREEN_MARGIN Python-версии).</summary>
+    public const double PrescreenMargin = 3;
+
+    /// <summary>
+    /// Оценка ОСШ схемы по функционалу (2.15) в спектральной форме (AIF SpectralLineModel): линии сигнала проводятся через
+    /// цепочку с квантованными коэффициентами, моделирование не выполняется.
+    /// </summary>
+    /// <param name="extra">Внеполосная составляющая: частота, амплитуда, фаза.</param>
+    public static double Predict(FirmwareDesign d, ToneSignal useful, int fs, (double Frequency, double Amplitude, double Phase)? extra = null) =>
+        SpectralLineModel.PredictSnr(DesignModel.Chain(d), fs, useful.Tones, useful.Amplitude, useful.Phases,
+            extra?.Frequency, extra?.Amplitude ?? 0, extra?.Phase ?? 0);
 
     /// <summary>
     /// Числа генератора numpy default_rng(7), которыми Python-версия строит независимый сигнал проверки: первые пять — доли полосы
@@ -220,35 +237,7 @@ public static class Synthesizer
         int[] xq = [.. x.Select(v => (int)Math.Truncate(v * 65536))];
         var y = new Vector([.. DesignModel.RunQ16(d, xq).Select(v => v / 65536.0)]);
         double d0 = DesignModel.Chain(d, AI.DSP.Multirate.Arithmetic.Double).Delay;
-        double Q(double delay) =>
-            ResamplingMetrics.MaxNormalizedCrossCorrelation(new Vector([.. Enumerable.Range(0, y.Count).Select(m => useful.Value((m - delay) / ft))]), y, 0);
-
-        double best = d0, qBest = Q(d0);
-        for (double t = -4; t <= 4; t += 0.05)
-        {
-            double q = Q(d0 + t);
-            if (q > qBest)
-            {
-                (best, qBest) = (d0 + t, q);
-            }
-        }
-
-        double lo = best - 0.05, hi = best + 0.05, g = (Math.Sqrt(5) - 1) / 2;
-        for (int i = 0; i < 30; i++)
-        {
-            double a = hi - (g * (hi - lo)), b = lo + (g * (hi - lo));
-            if (Q(a) > Q(b))
-            {
-                hi = b;
-            }
-            else
-            {
-                lo = a;
-            }
-        }
-
-        qBest = Math.Max(qBest, Q((lo + hi) / 2));
-        return Math.Min(ResamplingMetrics.SnrFromCorrelation(qBest), MaxSnrDb);
+        return Math.Min(ResamplingMetrics.SnrVersusIdeal(y, useful.Value, ft, d0), MaxSnrDb);
     }
 
     /// <summary>Тоны тестового сигнала выбора (design.selection_tones): все в полосе [0, B].</summary>
@@ -301,10 +290,17 @@ public static class Synthesizer
             }
 
             FirmwareDesign d;
-            double snr;
+            double snr, pred;
             try
             {
                 d = Build(v, fs, ft, band);
+                pred = Predict(d, sel, fs);
+                if (spec.Prescreen && pred < req - PrescreenMargin)
+                {
+                    rejected.Add(new SynthesisRejection(v.Structure, v.Parameters, "функционал", $"функционал (2.15): оценка ОСШ {pred:0.0} дБ"));
+                    continue;
+                }
+
                 progress?.Invoke($"Моделирование {done} из {grid.Count}: {v.Text}");
 
                 snr = Snr(d, x, sel, ft);
@@ -330,13 +326,15 @@ public static class Synthesizer
             }
 
             double? load = e.CyclesPerSecond is double c && spec.Language != "micropython" ? c / board.ClockHz : null;
-            var cand = new SynthesisCandidate(v.Structure, v.Parameters, snr, e.CyclesPerSecond, load, e.RamBytes, e.FlashBytes, e.OperationsPerSecond, snr >= req);
+            var cand = new SynthesisCandidate(v.Structure, v.Parameters, snr, e.CyclesPerSecond, load, e.RamBytes, e.FlashBytes, e.OperationsPerSecond, snr >= req, pred);
             simulated.Add(cand);
             designs[cand] = d;
         }
 
-        int byRules = rejected.Count(r => r.Stage == "правила");
-        Log("2. Правила", $"Отсеяно правилами 1 и 2: {byRules}; смоделировано {simulated.Count}; по памяти отсеяно {rejected.Count(r => r.Stage == "память")}");
+        int byRules = rejected.Count(r => r.Stage == "правила"), byFunctional = rejected.Count(r => r.Stage == "функционал");
+        Log("2. Правила", $"Отсеяно правилами 1 и 2: {byRules}; по функционалу (2.15) до моделирования: " +
+            (spec.Prescreen ? byFunctional.ToString() : "отсев отключен") +
+            $"; смоделировано {simulated.Count}; по памяти отсеяно {rejected.Count(r => r.Stage == "память")}");
 
         bool weights = board.Weights is { Count: > 0 };
         List<SynthesisCandidate> ok = [.. simulated.Where(c => c.MeetsSnr)];
@@ -363,15 +361,33 @@ public static class Synthesizer
             xo = [.. xi.Select((v, i) => v + (0.1 * Math.Cos((2 * Math.PI * fe * i / fs) + pe)))];
         }
 
+        // До проверки — оценка ее результатов по функционалу: вариант, который заведомо не пройдет, не проверяется
+        var queue = new List<(SynthesisCandidate C, double Pred, double? PredOob)>();
+        int skipped = 0;
+        foreach (SynthesisCandidate c in feasible)
+        {
+            double pi = Predict(designs[c], check, fs);
+            double? po = xo == null ? null : Predict(designs[c], check, fs, (ft - (band / 2.0), 0.1, u[5] * 2 * Math.PI));
+            if (spec.Prescreen && Math.Min(pi, po ?? double.MaxValue) < req - PrescreenMargin)
+            {
+                skipped++;
+                continue;
+            }
+
+            queue.Add((c, pi, po));
+        }
+
+        Log("4а. Функционал", spec.Prescreen ? $"По функционалу (2.15) до проверки отсеяно {skipped}" : "Отсев по функционалу (2.15) отключен");
+
         var tried = new List<SynthesisCheck>();
         SynthesisCandidate? chosen = null;
-        foreach (SynthesisCandidate c in feasible.Take(spec.MaxTries))
+        foreach ((SynthesisCandidate c, double pi, double? po) in queue.Take(spec.MaxTries))
         {
             FirmwareDesign d = designs[c];
             double si = Snr(d, xi, check, ft);
             double? so = xo == null ? null : Snr(d, xo, check, ft);
             bool pass = Math.Min(si, so ?? MaxSnrDb) >= req;
-            tried.Add(new SynthesisCheck(c.Structure, c.Parameters, c.SnrDb, si, so, pass));
+            tried.Add(new SynthesisCheck(c.Structure, c.Parameters, c.SnrDb, si, so, pass, pi, po));
             Log("5. Проверка", $"Проверка {c.Structure} {string.Join(", ", c.Parameters.Select(p => $"{p.Key} = {p.Value}"))}: ОСШ {si:0.0} дБ" +
                 (so is double o ? $", с внеполосной составляющей {o:0.0} дБ" : string.Empty) + (pass ? " — выбрана" : " — не прошла"));
             if (pass)
@@ -400,11 +416,7 @@ public static class Synthesizer
         Log("6. Итог", result == "ok" ? $"Выбрана {chosen!.Structure}" : result);
         return new SynthesisResult(spec, result, grid.Count, rejected, simulated, ok, overloaded, tried, chosen,
             chosen == null ? null : DesignSource.Summary(designs[chosen]), best, protocol,
-            ["предварительный отсев по функционалу (2.15) в спектральной форме: в AIF нет проведения спектральных линий через многоскоростную цепочку " +
-             "(нужно в AIF, п. 2); все допустимые варианты моделируются, на выбор это не влияет",
-             "проверка относительно идеального сигнала с поиском дробной задержки: в AIF поиск только по целым сдвигам (п. 3); " +
-             "проверка ведется относительно стандартной схемы"],
-            watch.Elapsed.TotalMilliseconds, chosen == null ? null : Spectra(designs[chosen], sel, fs, ft));
+            [], watch.Elapsed.TotalMilliseconds, chosen == null ? null : Spectra(designs[chosen], sel, fs, ft), byFunctional, skipped);
     }
 
     /// <summary>Спектры выбранного тракта: 0,5 с сигнала выбора через модель Q16 (она же — код C).</summary>

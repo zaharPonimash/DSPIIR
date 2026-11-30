@@ -215,7 +215,10 @@ public sealed partial class MainWindow
         }
 
         sb.AppendLine();
-        sb.AppendLine("Не выполняется: " + string.Join("; ", r.GetProperty("notImplemented").EnumerateArray().Select(v => v.GetString())));
+        if (r.GetProperty("notImplemented").GetArrayLength() > 0)
+        {
+            sb.AppendLine("Не выполняется: " + string.Join("; ", r.GetProperty("notImplemented").EnumerateArray().Select(v => v.GetString())));
+        }
         return sb.ToString();
     }
 

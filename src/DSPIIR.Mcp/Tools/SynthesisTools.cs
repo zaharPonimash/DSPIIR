@@ -16,11 +16,13 @@ public sealed class SynthesisTools
     private const string Board = "Плата: rp2040, esp32, esp32s3, stm32f4, atmega328p (ОЗУ, флеш и веса тактов для ранжирования и загрузки)";
     private const string Language = "Язык кода: c_pico_sdk, c_arduino, c_esp_idf, c_generic, micropython (для micropython загрузка по тактам не оценивается)";
     private const string MaxLoad = "Допустимая загрузка вычислителя, доля (по умолчанию 0,8)";
+    private const string Prescreen = "Предварительный отсев по функционалу (2.15) в спектральной форме; false — моделируются все допустимые варианты";
 
     [AgentTool("resampler_synthesize", "Синтез тракта передискретизации по ТЗ (методология диссертации, п. 2.5): сетка структур (ПФ, Ф, ПФM+Ф, ПФ+ПФ, " +
         "ИГФ+К+ПФ, ИГФ+К+Ф) и параметров; аналитический отсев (правило 1 — число каскадов ИГФ по подавлению наложений, правило 2 — допустимая " +
-        "частота для фильтра Фэрроу); моделирование в Q16 и ОСШ относительно стандартной схемы; отсев по памяти; ранжирование по тактам на плате " +
-        "и отсев по загрузке; проверка лучших на независимом сигнале и сигнале с внеполосной составляющей. Возвращает выбранную структуру и " +
+        "частота для фильтра Фэрроу); предварительный отсев по функционалу подобия (2.15) в спектральной форме без моделирования (оценка ниже " +
+        "требования более чем на 3 дБ); моделирование в Q16 и ОСШ относительно идеального сигнала с поиском дробной задержки; отсев по памяти; ранжирование по тактам на плате " +
+        "и отсев по загрузке; оценка результатов проверки по функционалу и проверка лучших на независимом сигнале и сигнале с внеполосной составляющей. Возвращает выбранную структуру и " +
         "параметры, звенья с частотами, все смоделированные варианты, отсеянные с причинами и протокол шагов. Код выбранной схемы — " +
         "firmware_generate с structure и параметрами из ответа. Расчет занимает от секунд до минуты.")]
     public string Synthesize(
@@ -30,11 +32,12 @@ public sealed class SynthesisTools
         [ToolParameter(Snr)][Description(Snr)] double snrDb,
         [ToolParameter(Board, Required = false)][Description(Board)] string board = "rp2040",
         [ToolParameter(Language, Required = false)][Description(Language)] string language = "c_generic",
-        [ToolParameter(MaxLoad, Required = false)][Description(MaxLoad)] double maxLoad = 0.8) =>
+        [ToolParameter(MaxLoad, Required = false)][Description(MaxLoad)] double maxLoad = 0.8,
+        [ToolParameter(Prescreen, Required = false)][Description(Prescreen)] bool prescreen = true) =>
         ToolJson.Run(() =>
         {
             string b = SpecNormalizer.BoardAlias(board), l = SpecNormalizer.LanguageAlias(language);
-            return Synthesizer.Run(new SynthesisSpec(sourceRate, targetRate, band, snrDb, b, l, maxLoad), BoardCatalog.Get(b), ToolStatus.Report);
+            return Synthesizer.Run(new SynthesisSpec(sourceRate, targetRate, band, snrDb, b, l, maxLoad, Prescreen: prescreen), BoardCatalog.Get(b), ToolStatus.Report);
         });
 
     private const string Any = "Как написал пользователь (строкой); не угадывать, если не названо";
