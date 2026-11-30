@@ -98,9 +98,9 @@ public sealed class ProviderDialog : Window
         _keyBlock.Children.Add(Caption("Ключ хранится на этом компьютере зашифрованным для вашей учетной записи Windows (DPAPI) и в журнал MCP не попадает."));
         page.Children.Add(_keyBlock);
 
-        var ok = new Button { Content = "OK", Width = 100, IsDefault = true };
+        var ok = Look.Primary(new Button { Content = "OK", MinWidth = 104, IsDefault = true });
         ok.Click += async (_, _) => await Save();
-        var cancel = new Button { Content = "Отмена", Width = 100, IsCancel = true };
+        var cancel = new Button { Content = "Отмена", MinWidth = 104, IsCancel = true };
         cancel.Click += (_, _) => Close(false);
         page.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { ok, cancel } });
         Content = new ScrollViewer { Content = page, MaxHeight = 860 };
@@ -263,9 +263,9 @@ public sealed class AssistantPanel : Border
         BorderThickness = new Thickness(1, 0, 0, 0);
         Background = Brushes.White;
 
-        var settings = new Button { Content = "Модель…", Padding = new Thickness(8, 2) };
+        var settings = new Button { Content = "Модель…", Padding = new Thickness(10, 3), MinHeight = 28, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center };
         settings.Click += async (_, _) => await OpenSettings();
-        var clear = new Button { Content = "Новый диалог", Padding = new Thickness(8, 2) };
+        var clear = new Button { Content = "Новый диалог", Padding = new Thickness(10, 3), MinHeight = 28, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center };
         clear.Click += (_, _) => Clear();
         var header = new DockPanel { Margin = new Thickness(12, 10) };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { clear, settings } };
@@ -274,6 +274,7 @@ public sealed class AssistantPanel : Border
         header.Children.Add(new StackPanel { Children = { new TextBlock { Text = "Ассистент", FontSize = 16, FontWeight = FontWeight.SemiBold }, _model } });
 
         _scroll = new ScrollViewer { Content = _feed };
+        Look.Primary(_send);
         _send.Click += async (_, _) => await Send();
         _input.KeyDown += async (_, e) =>
         {

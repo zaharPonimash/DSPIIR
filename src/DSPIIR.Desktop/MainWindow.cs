@@ -17,8 +17,15 @@ namespace DSPIIR.Desktop;
 public sealed partial class MainWindow : Window
 {
     private readonly McpConnection _mcp = new();
-    private readonly TextBlock _projectStatus = new() { Margin = new Thickness(8, 4), Text = "Проект не создан", Foreground = Brushes.Firebrick };
-    private readonly TextBlock _status = new() { Margin = new Thickness(8, 4), HorizontalAlignment = HorizontalAlignment.Right, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock _projectStatus = new()
+    {
+        Text = "Проект не создан", Foreground = Look.Muted, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+        HorizontalAlignment = HorizontalAlignment.Right,
+    };
+    private readonly TextBlock _status = new() { FontSize = 12, Foreground = Look.Muted, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Avalonia.Controls.Shapes.Ellipse _serverDot = Look.Dot(Look.Warn), _projectDot = Look.Dot(Look.Warn);
+    private readonly TextBlock _projectChip = new() { Text = "Проект не создан", FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 300, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly Border _filterEmpty = new() { Background = Look.Canvas };
     private readonly TextBox _log = Output(110);
     private readonly TabControl _tabs = new();
     private readonly List<MenuItem> _needProject = [];
@@ -33,7 +40,7 @@ public sealed partial class MainWindow : Window
     private string _filterTitle = string.Empty;
     private readonly Avalonia.Controls.Primitives.ToggleButton _linear = new()
     {
-        Content = "Линейный масштаб АЧХ", Margin = new Thickness(4, 4, 4, 0), HorizontalAlignment = HorizontalAlignment.Left,
+        Content = "Линейный масштаб АЧХ", Margin = new Thickness(0, 0, 0, 6), HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12, MinHeight = 28,
     };
 
     /// <summary>Кривые АЧХ, как пришли от сервера: в дБ и в разах; переключатель меняет только показ.</summary>
@@ -44,6 +51,9 @@ public sealed partial class MainWindow : Window
         Title = "DSPIIR 2.0 — разработка цифровых фильтров и трактов ПЧД";
         Width = 1320;
         Height = 1000;
+        MinWidth = 1000;
+        MinHeight = 640;
+        _tabs.Margin = new Thickness(11, 4, 11, 0);
 
         _tabs.ItemsSource = new[]
         {
@@ -52,19 +62,59 @@ public sealed partial class MainWindow : Window
             new TabItem { Header = "Код для платы", Content = FirmwareTab() },
         };
 
-        var statusBar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Background = new SolidColorBrush(Color.Parse("#F2F2F2")) };
-        Grid.SetColumn(_status, 1);
-        statusBar.Children.Add(_projectStatus);
-        statusBar.Children.Add(_status);
+        // Строка состояния: слева сервер (точка — подключен, занят, ошибка) и шаг долгого вызова, справа проект
+        var statusGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        var server = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { _serverDot, _status } };
+        Grid.SetColumn(_projectStatus, 2);
+        statusGrid.Children.Add(server);
+        statusGrid.Children.Add(_projectStatus);
+        var statusBar = new Border { Background = Look.Surface, BorderBrush = Look.Line, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(16, 6), Child = statusGrid };
 
-        var log = new Expander { Header = "Журнал MCP (что клиент отправил серверу и что получил)", Content = _log, HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(4, 0) };
+        _log.BorderThickness = new Thickness(0);
+        var log = new Expander
+        {
+            Header = new TextBlock { Text = "Журнал MCP — что клиент отправил серверу и что получил", FontSize = 12.5, Foreground = Look.Muted },
+            Content = _log, HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(16, 6, 16, 10),
+        };
+
+        // Шапка: знак и название, меню, справа проект и ассистент
+        var brand = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 9, Margin = new Thickness(16, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                Look.Logo(),
+                new TextBlock { Text = "DSPIIR", FontSize = 16, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center },
+                new Border
+                {
+                    Background = Look.AccentSoft, CornerRadius = new CornerRadius(6), Padding = new Thickness(6, 1), VerticalAlignment = VerticalAlignment.Center,
+                    Child = new TextBlock { Text = "2.0", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Look.Accent },
+                },
+            },
+        };
+        var assistantButton = new Button { Content = "Ассистент ИИ", MinHeight = 30, Padding = new Thickness(12, 4) };
+        assistantButton.Click += (_, _) => ToggleAssistant();
+        ToolTip.SetTip(assistantButton, "ТЗ на тракт обычными словами: ассистент проверит его, синтезирует тракт и объяснит результат");
+        var headerRight = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 0, 16, 0), VerticalAlignment = VerticalAlignment.Center,
+            Children = { Look.Chip(_projectDot, _projectChip), Look.Primary(assistantButton) },
+        };
+        Control menu = Menu();
+        menu.VerticalAlignment = VerticalAlignment.Center;
+        var headerGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Height = 52 };
+        Grid.SetColumn(menu, 1);
+        Grid.SetColumn(headerRight, 2);
+        headerGrid.Children.Add(brand);
+        headerGrid.Children.Add(menu);
+        headerGrid.Children.Add(headerRight);
+        var header = new Border { Background = Look.Surface, BorderBrush = Look.Line, BorderThickness = new Thickness(0, 0, 0, 1), Child = headerGrid };
 
         var root = new DockPanel();
-        Control menu = Menu();
-        DockPanel.SetDock(menu, Dock.Top);
+        DockPanel.SetDock(header, Dock.Top);
         DockPanel.SetDock(statusBar, Dock.Bottom);
         DockPanel.SetDock(log, Dock.Bottom);
-        root.Children.Add(menu);
+        root.Children.Add(header);
         root.Children.Add(statusBar);
         root.Children.Add(log);
         _assistant = new AssistantPanel(_mcp, ApplyAssistantSynthesis) { IsVisible = false };
@@ -76,8 +126,16 @@ public sealed partial class MainWindow : Window
         Lock(true);
         _mcp.Log += line => Dispatcher.UIThread.Post(() => _log.Text += line + Environment.NewLine);
         // Статусы сервера во время долгого вызова — в строке состояния; по окончании — снова описание сервера
-        _mcp.Status += (tool, m) => Dispatcher.UIThread.Post(() => _status.Text = $"{tool}: {m}");
-        _mcp.Done += _ => Dispatcher.UIThread.Post(() => _status.Text = "Сервер: " + _mcp.ServerDescription);
+        _mcp.Status += (tool, m) => Dispatcher.UIThread.Post(() =>
+        {
+            _status.Text = $"{tool}: {m}";
+            _serverDot.Fill = Look.Accent;
+        });
+        _mcp.Done += _ => Dispatcher.UIThread.Post(() =>
+        {
+            _status.Text = "Сервер: " + _mcp.ServerDescription;
+            _serverDot.Fill = Look.Ok;
+        });
         Opened += async (_, _) => await Connect();
         Closed += async (_, _) => await _mcp.DisposeAsync();
     }
@@ -132,12 +190,14 @@ public sealed partial class MainWindow : Window
         {
             await _mcp.ConnectAsync();
             _status.Text = "Сервер: " + _mcp.ServerDescription;
+            _serverDot.Fill = Look.Ok;
             ToolTip.SetTip(_status, "Инструменты: " + string.Join(", ", _mcp.Tools.Select(t => t.Name)));
         }
         catch (Exception ex)
         {
             _status.Text = "Нет подключения к серверу: " + ex.Message;
-            _status.Foreground = Brushes.Firebrick;
+            _status.Foreground = Look.Bad;
+            _serverDot.Fill = Look.Bad;
         }
     }
 
@@ -261,10 +321,12 @@ public sealed partial class MainWindow : Window
     {
         _project = p;
         _projectStatus.Text = $"Проект: «{p.Name}», частота дискретизации проекта: {p.Fd} [Гц]";
-        _projectStatus.Foreground = Brushes.SeaGreen;
+        _projectChip.Text = $"{p.Name} · {p.Fd} Гц";
+        _projectDot.Fill = Look.Ok;
         Lock(false);
         _filter = null;
-        _filterOut.Text = "Выберите фильтр в меню «БИХ фильтр».";
+        _filterOut.Text = "Выберите фильтр в меню «БИХ фильтр» или «КИХ фильтр».";
+        UpdateFilterEmpty();
         if (p.Filter is FilterSpec spec)
         {
             await DesignFilter(spec);
@@ -322,10 +384,9 @@ public sealed partial class MainWindow : Window
     {
         var w = new Window
         {
-            Title = "О программе", Width = 520, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Content = Ui.Dialog(
-                new TextBlock { Text = "DSPIIR 2.0", FontSize = 22, FontWeight = FontWeight.SemiBold },
-                new TextBlock { TextWrapping = TextWrapping.Wrap, Text =
+            Title = "О программе", Width = 520, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner, CanResize = false,
+            Content = Ui.Dialog("DSPIIR 2.0", "Цифровые фильтры и тракты преобразования частоты дискретизации",
+                new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Look.Muted, Text =
                     "Разработка цифровых фильтров и трактов преобразования частоты дискретизации с целочисленной арифметикой. " +
                     "Расчеты выполняет сервер MCP на AIFramework3; окно — тонкий клиент. " + _mcp.ServerDescription }),
         };
@@ -344,25 +405,85 @@ public sealed partial class MainWindow : Window
         DockPanel.SetDock(_linear, Dock.Top);
         amp.Children.Add(_linear);
         amp.Children.Add(_filterCharts[0]);
+        Border ampCard = Look.Card(amp), phaseCard = Look.Card(_filterCharts[1]);
         var left = new Grid { RowDefinitions = new RowDefinitions("*,*") };
-        Grid.SetRow(_filterCharts[1], 1);
-        left.Children.Add(amp);
-        left.Children.Add(_filterCharts[1]);
+        Grid.SetRow(phaseCard, 1);
+        left.Children.Add(ampCard);
+        left.Children.Add(phaseCard);
 
+        Border zeroCard = Look.Card(_filterCharts[2]), extraCard = Look.Card(_filterCharts[3]), outCard = Look.Card(_filterOut, 4);
         var right = new Grid { RowDefinitions = new RowDefinitions("320,*,*") };
-        Grid.SetRow(_filterCharts[3], 1);
-        Grid.SetRow(_filterOut, 2);
-        _filterOut.Margin = new Thickness(4);
-        right.Children.Add(_filterCharts[2]);
-        right.Children.Add(_filterCharts[3]);
-        right.Children.Add(_filterOut);
+        Grid.SetRow(extraCard, 1);
+        Grid.SetRow(outCard, 2);
+        right.Children.Add(zeroCard);
+        right.Children.Add(extraCard);
+        right.Children.Add(outCard);
 
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,420") };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,430"), Margin = new Thickness(0, 4, 0, 0) };
         Grid.SetColumn(right, 1);
         grid.Children.Add(left);
         grid.Children.Add(right);
+        Grid.SetColumnSpan(_filterEmpty, 2);
+        grid.Children.Add(_filterEmpty);
         _filterOut.Text = "Создайте или откройте проект (меню «Файл»), затем выберите фильтр в меню «БИХ фильтр».";
+        UpdateFilterEmpty();
         return grid;
+    }
+
+    /// <summary>
+    /// Пустая вкладка «Фильтр»: пока нет проекта — предложение создать или открыть его, пока нет фильтра — быстрый выбор типа.
+    /// Закрывает пустые графики; исчезает, как только начат расчет или загружен фильтр.
+    /// </summary>
+    private void UpdateFilterEmpty()
+    {
+        bool noProject = _project == null;
+        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        void Add(string text, Func<Task> action, bool primary = false)
+        {
+            var b = new Button { Content = text, Margin = new Thickness(4) };
+            b.Click += async (_, _) => await action();
+            actions.Children.Add(primary ? Look.Primary(b) : b);
+        }
+
+        if (noProject)
+        {
+            Add("Создать проект", CreateProject, true);
+            Add("Открыть проект", OpenProject);
+        }
+        else
+        {
+            Add("Эллиптический ФНЧ", () => Design("elliptic", "lowpass"), true);
+            Add("Баттерворта ФНЧ", () => Design("butterworth", "lowpass"));
+            Add("КИХ, равноволновый ФНЧ", () => Design("fir:equiripple", "lowpass"));
+            Add("КИХ, окно Кайзера, ПФ", () => Design("fir:kaiser", "bandpass"));
+        }
+
+        var card = Look.Card(new StackPanel
+        {
+            Spacing = 10, Width = 520,
+            Children =
+            {
+                new Border { Child = Look.Logo(44), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 4) },
+                new TextBlock { Text = noProject ? "Начните с проекта" : "Выберите фильтр", FontSize = 20, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center },
+                new TextBlock
+                {
+                    TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Foreground = Look.Muted,
+                    Text = noProject
+                        ? "Проект задает частоту дискретизации, по которой рассчитываются фильтры. После этого откроются меню «БИХ фильтр», «КИХ фильтр» и «Тестирование»."
+                        : $"Частота дискретизации проекта {_project!.Fd} Гц. Тип и полосу фильтра выберите в меню «БИХ фильтр» или «КИХ фильтр» — или начните с частого варианта:",
+                },
+                actions,
+                new TextBlock
+                {
+                    TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Foreground = Look.Muted, FontSize = 12, Margin = new Thickness(0, 6, 0, 0),
+                    Text = "Тракт преобразования частоты и код для платы — на соседних вкладках, проект для них не нужен.",
+                },
+            },
+        }, 28);
+        card.HorizontalAlignment = HorizontalAlignment.Center;
+        card.VerticalAlignment = VerticalAlignment.Center;
+        _filterEmpty.Child = card;
+        _filterEmpty.IsVisible = _filter == null;
     }
 
     /// <summary>Пункт меню фильтра: окно ТЗ, затем расчет.</summary>
@@ -397,6 +518,7 @@ public sealed partial class MainWindow : Window
         }
 
         _spec = spec;
+        _filterEmpty.IsVisible = false;
         if (spec.IsFir)
         {
             Dictionary<string, object?> fa = SpecArgs(spec);
@@ -667,6 +789,7 @@ public sealed partial class MainWindow : Window
         // Текущий фильтр: звенья из анализа и исходные b/a (для повторного сохранения)
         using var doc = JsonDocument.Parse(JsonSerializer.Serialize(new { sos = e.GetProperty("sos"), b = l.GetProperty("b"), a = l.GetProperty("a") }));
         _filter = doc.RootElement.Clone();
+        _filterEmpty.IsVisible = false;
         _spec = null;
         _filterTitle = l.GetProperty("name").GetString() ?? "фильтр из файла";
         await Analyze();
@@ -679,11 +802,11 @@ public sealed partial class MainWindow : Window
     {
         string calling = $"Вызов {tool}...";
         target.Text = calling;
-        target.Foreground = Brushes.Black;
+        target.Foreground = Look.Text;
         (bool isError, string text) = await _mcp.CallAsync(tool, args, m => Dispatcher.UIThread.Post(() => target.Text = calling + Environment.NewLine + m));
         if (isError)
         {
-            target.Foreground = Brushes.Firebrick;
+            target.Foreground = Look.Bad;
             target.Text = "Сервер сообщил об ошибке:" + Environment.NewLine + ErrorText(text);
             return null;
         }

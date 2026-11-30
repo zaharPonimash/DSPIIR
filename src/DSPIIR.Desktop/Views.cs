@@ -18,9 +18,9 @@ public sealed record SchemeBlock(string Title, string Parameters, double InputRa
 /// </summary>
 public sealed class SchemeView : Control
 {
-    private static readonly IBrush Box = new SolidColorBrush(Color.Parse("#EAF1FB"));
-    private static readonly IPen Border = new Pen(new SolidColorBrush(Color.Parse("#1F5FBF")), 1.5);
-    private static readonly IPen Arrow = new Pen(Brushes.DimGray, 1.5);
+    private static readonly IBrush Box = new SolidColorBrush(Color.Parse("#EEF4FF"));
+    private static readonly IPen Border = new Pen(new SolidColorBrush(Color.Parse("#2F6BEA")), 1.5);
+    private static readonly IPen Arrow = new Pen(Look.Muted, 1.5);
     private IReadOnlyList<SchemeBlock> _blocks = [];
     private string _spec = string.Empty;
 
@@ -34,6 +34,7 @@ public sealed class SchemeView : Control
     {
         _blocks = blocks;
         _spec = spec;
+        MinWidth = blocks.Count == 0 ? 0 : 2 * 70 + blocks.Count * (130 + 64) + 64;
         InvalidateVisual();
     }
 
@@ -67,20 +68,20 @@ public sealed class SchemeView : Control
         double w = Bounds.Width, h = Bounds.Height;
         const double ioWidth = 70, gap = 64, pad = 8;
         double boxW = Math.Max(120, (w - 2 * ioWidth - gap * (_blocks.Count + 1)) / _blocks.Count);
-        FormattedText[] titles = [.. _blocks.Select(b => Fmt(b.Title, 13, Brushes.Black, boxW - 2 * pad, FontWeight.SemiBold))];
-        FormattedText[] prms = [.. _blocks.Select(b => Fmt(b.Parameters.Replace(", ", "\n"), 11, Brushes.DimGray, boxW - 2 * pad))];
+        FormattedText[] titles = [.. _blocks.Select(b => Fmt(b.Title, 13, Look.Text, boxW - 2 * pad, FontWeight.SemiBold))];
+        FormattedText[] prms = [.. _blocks.Select(b => Fmt(b.Parameters.Replace(", ", "\n"), 11, Look.Muted, boxW - 2 * pad))];
         double boxH = Enumerable.Range(0, _blocks.Count).Max(i => titles[i].Height + prms[i].Height) + 3 * pad;
         double y = 12, mid = y + boxH / 2, x = 6;
 
-        ctx.DrawText(Fmt("x(n)", 13, Brushes.Black), new Point(x, mid - 20));
-        ctx.DrawText(Fmt(Hz(_blocks[0].InputRate), 12, Brushes.DimGray), new Point(x, mid + 4));
+        ctx.DrawText(Fmt("x(n)", 13, Look.Text), new Point(x, mid - 20));
+        ctx.DrawText(Fmt(Hz(_blocks[0].InputRate), 12, Look.Muted), new Point(x, mid + 4));
         x += ioWidth - 12;
         for (int i = 0; i < _blocks.Count; i++)
         {
             DrawArrow(ctx, new Point(x, mid), new Point(x + gap, mid));
             if (i > 0)
             {
-                ctx.DrawText(Fmt(Hz(_blocks[i].InputRate), 11, Brushes.DimGray), new Point(x + 4, mid + 4));
+                ctx.DrawText(Fmt(Hz(_blocks[i].InputRate), 11, Look.Muted), new Point(x + 4, mid + 4));
             }
 
             x += gap;
@@ -91,9 +92,9 @@ public sealed class SchemeView : Control
         }
 
         DrawArrow(ctx, new Point(x, mid), new Point(x + gap, mid));
-        ctx.DrawText(Fmt("y(n)", 13, Brushes.Black), new Point(x + gap + 6, mid - 20));
-        ctx.DrawText(Fmt(Hz(_blocks[^1].OutputRate), 12, Brushes.DimGray), new Point(x + gap + 6, mid + 4));
-        ctx.DrawText(Fmt(_spec, 12, Brushes.Black, w - 16), new Point(8, Math.Min(h - 20, y + boxH + 10)));
+        ctx.DrawText(Fmt("y(n)", 13, Look.Text), new Point(x + gap + 6, mid - 20));
+        ctx.DrawText(Fmt(Hz(_blocks[^1].OutputRate), 12, Look.Muted), new Point(x + gap + 6, mid + 4));
+        ctx.DrawText(Fmt(_spec, 12, Look.Text, w - 16), new Point(8, Math.Min(h - 20, y + boxH + 10)));
     }
 
     private static void DrawArrow(DrawingContext ctx, Point a, Point b)
@@ -117,7 +118,7 @@ public sealed class SchemeView : Control
 /// <summary>Сгенерированный код: список файлов и редактор с подсветкой синтаксиса (только чтение).</summary>
 public sealed class CodeView : Grid
 {
-    private readonly ListBox _files = new() { Width = 220 };
+    private readonly ListBox _files = new() { Width = 200, Background = Brushes.Transparent, Margin = new Thickness(0, 4, 8, 0) };
     private readonly TextEditor _editor = new()
     {
         IsReadOnly = true, ShowLineNumbers = true, FontFamily = new FontFamily("Consolas, Cascadia Mono, monospace"), FontSize = 13,
@@ -186,13 +187,13 @@ public sealed class SpecView : ScrollViewer
         _panel.Children.Clear();
         foreach ((string section, IEnumerable<(string, string)> rows) in sections)
         {
-            _panel.Children.Add(new TextBlock { Text = section, FontWeight = FontWeight.SemiBold, FontSize = 14, Margin = new Thickness(0, 8, 0, 2) });
+            _panel.Children.Add(Look.Section(section));
             var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("260,*") };
             int r = 0;
             foreach ((string name, string value) in rows)
             {
                 grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-                var n = new TextBlock { Text = name, Foreground = Brushes.DimGray, Margin = new Thickness(0, 1), TextWrapping = TextWrapping.Wrap };
+                var n = new TextBlock { Text = name, Foreground = Look.Muted, Margin = new Thickness(0, 1), TextWrapping = TextWrapping.Wrap };
                 var v = new SelectableTextBlock { Text = value, Margin = new Thickness(8, 1, 0, 1), TextWrapping = TextWrapping.Wrap };
                 Grid.SetRow(n, r);
                 Grid.SetRow(v, r);
@@ -209,6 +210,6 @@ public sealed class SpecView : ScrollViewer
     public void Message(string text, bool error = false)
     {
         _panel.Children.Clear();
-        _panel.Children.Add(new SelectableTextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Foreground = error ? Brushes.Firebrick : Brushes.Black });
+        _panel.Children.Add(new SelectableTextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Foreground = error ? Look.Bad : Look.Text });
     }
 }

@@ -325,7 +325,7 @@ public sealed partial class MainWindow
     /// <summary>Список с понятными названиями; серверу уходит идентификатор.</summary>
     private static ComboBox Choice(params (string Id, string Title)[] items) => new()
     {
-        ItemsSource = items.Select(i => new ComboBoxItem { Content = i.Title, Tag = i.Id }).ToList(), SelectedIndex = 0, Width = 230,
+        ItemsSource = items.Select(i => new ComboBoxItem { Content = i.Title, Tag = i.Id }).ToList(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch,
     };
 
     private static double Num(TextBox t) => double.Parse(t.Text!.Replace(',', '.').Trim(), CultureInfo.InvariantCulture);
@@ -334,14 +334,14 @@ public sealed partial class MainWindow
 
     private static double[] Nums(TextBox t) => [.. t.Text!.Split(';', ' ').Where(s => s.Length > 0).Select(s => double.Parse(s.Replace(',', '.'), CultureInfo.InvariantCulture))];
 
-    private static TextBox Field(string value) => new() { Text = value, Width = 180 };
+    private static TextBox Field(string value) => new() { Text = value };
 
     private static ComboBox Combo(params string[] items) => new() { ItemsSource = items, SelectedIndex = 0, Width = 180 };
 
     private static TextBox Output(double height = double.NaN) => new()
     {
-        IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Consolas, Courier New, monospace"),
-        Height = height, MinHeight = 120,
+        IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FontFamily = Look.Mono, FontSize = 12.5,
+        Height = height, MinHeight = 120, BorderThickness = new Thickness(0), Background = Brushes.Transparent,
     };
 
     private static StackPanel Form(params (string Label, Control Input)[] rows)
@@ -362,14 +362,15 @@ public sealed partial class MainWindow
     /// <summary>Форма с пояснением под каждым полем.</summary>
     private static StackPanel Form(params (string Label, Control Input, string Hint)[] rows)
     {
-        var panel = new StackPanel { Margin = new Thickness(8), Spacing = 2, Width = 450 };
+        var panel = new StackPanel { Spacing = 2, Width = 420 };
         foreach ((string label, Control input, string hint) in rows)
         {
-            var line = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
-            line.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Width = 200, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
+            var line = new Grid { ColumnDefinitions = new ColumnDefinitions("200,*"), Margin = new Thickness(0, 8, 0, 0) };
+            Grid.SetColumn(input, 1);
+            line.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.Medium, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 8, 0) });
             line.Children.Add(input);
             panel.Children.Add(line);
-            panel.Children.Add(new TextBlock { Text = hint, FontSize = 12, Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap });
+            panel.Children.Add(Look.Hint(hint));
             ToolTip.SetTip(input, hint);
         }
 
@@ -385,7 +386,7 @@ public sealed partial class MainWindow
 
     private static Button Button(string text, Func<Task> action)
     {
-        var b = new Button { Content = text, Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Stretch };
+        var b = new Button { Content = text, Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Stretch };
         b.Click += async (_, _) =>
         {
             b.IsEnabled = false;

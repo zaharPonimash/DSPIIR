@@ -12,13 +12,14 @@ public sealed class ProjectDialog : Window
     private readonly TextBox _name = new() { Text = "Новый проект", Width = 260 };
     private readonly TextBox _desc = new() { Width = 260, Height = 70, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
     private readonly TextBox _fd = new() { Width = 260, Watermark = "Гц" };
-    private readonly TextBlock _check = new() { Foreground = Brushes.Firebrick, Text = "Введите частоту дискретизации" };
+    private readonly TextBlock _check = new() { Foreground = Look.Muted, Text = "Введите частоту дискретизации", FontSize = 12.5 };
     private readonly Button _ok = new() { Content = "OK", Width = 100, IsEnabled = false };
 
     public ProjectDialog()
     {
         Title = "Создать проект";
-        Width = 420;
+        Width = 440;
+        Background = Look.Surface;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -28,7 +29,7 @@ public sealed class ProjectDialog : Window
         var cancel = new Button { Content = "Отмена", Width = 100 };
         cancel.Click += (_, _) => Close(null);
 
-        Content = Ui.Dialog(
+        Content = Ui.Dialog("Новый проект", "Частота дискретизации проекта используется при расчете всех его фильтров.",
             Ui.Row("Имя проекта", _name), Ui.Row("Описание", _desc), Ui.Row("Частота дискретизации, Гц", _fd), _check, Ui.Buttons(_ok, cancel));
     }
 
@@ -42,7 +43,7 @@ public sealed class ProjectDialog : Window
         bool ok = IsValidFd(_fd.Text);
         _ok.IsEnabled = ok;
         _check.Text = string.IsNullOrWhiteSpace(_fd.Text) ? "Введите частоту дискретизации" : ok ? "Частота введена корректно!" : "Частота введена не корректно!";
-        _check.Foreground = ok ? Brushes.SeaGreen : Brushes.Firebrick;
+        _check.Foreground = string.IsNullOrWhiteSpace(_fd.Text) ? Look.Muted : ok ? Look.Ok : Look.Bad;
     }
 }
 
@@ -55,14 +56,15 @@ public sealed class FilterSpecDialog : Window
     private readonly FilterSpec _spec;
     private readonly TextBox _pass = new() { Width = 200 }, _stop = new() { Width = 200 };
     private readonly TextBox _ripple = new() { Width = 200 }, _atten = new() { Width = 200 }, _q = new() { Width = 200 }, _taps = new() { Width = 200 };
-    private readonly TextBlock _check = new() { Foreground = Brushes.Firebrick, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _check = new() { Foreground = Look.Bad, TextWrapping = TextWrapping.Wrap };
 
     public FilterSpecDialog(FilterSpec spec, int fd)
     {
         _spec = spec;
         bool two = spec.BandType is "bandpass" or "bandstop";
         Title = $"{Ui.FamilyTitle(spec.Family)}: {Ui.BandTitle(spec.BandType)} (Fd = {fd} Гц)";
-        Width = 470;
+        Width = 460;
+        Background = Look.Surface;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -90,7 +92,7 @@ public sealed class FilterSpecDialog : Window
                 Ui.Row("Неравномерность aPass, дБ", _ripple), Ui.Row("Затухание aStop, дБ", _atten),
                 .. (spec.IsFir ? new[] { Ui.Row("Число коэффициентов (0 — по ТЗ)", _taps) } : []),
             ];
-        Content = Ui.Dialog([.. rows, _check, Ui.Buttons(ok, cancel)]);
+        Content = Ui.Dialog(Ui.FamilyTitle(spec.Family), $"{Ui.BandTitle(spec.BandType)} · частота дискретизации проекта {fd} Гц", [.. rows, _check, Ui.Buttons(ok, cancel)]);
     }
 
     /// <summary>Значения по умолчанию: доли частоты Найквиста, чтобы ТЗ сразу было корректным.</summary>
@@ -171,28 +173,44 @@ internal static class Ui
 
     public static string Join(double[] v) => string.Join("; ", v.Select(x => x.ToString("0.###", CultureInfo.InvariantCulture)));
 
+    /// <summary>Поле окна: подпись над полем, поле на всю ширину.</summary>
     public static Control Row(string label, Control input)
     {
-        var line = new DockPanel { Margin = new Thickness(0, 3) };
-        line.Children.Add(new TextBlock { Text = label, Width = 220, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap });
-        line.Children.Add(input);
-        return line;
+        input.Width = double.NaN;
+        input.HorizontalAlignment = HorizontalAlignment.Stretch;
+        return new StackPanel
+        {
+            Spacing = 5, Margin = new Thickness(0, 6, 0, 0),
+            Children = { new TextBlock { Text = label, FontSize = 12.5, FontWeight = FontWeight.Medium, TextWrapping = TextWrapping.Wrap }, input },
+        };
     }
 
+    /// <summary>Кнопки окна справа; первая — главное действие.</summary>
     public static Control Buttons(params Button[] buttons)
     {
-        var p = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
-        foreach (Button b in buttons)
+        var p = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+        for (int i = 0; i < buttons.Length; i++)
         {
-            p.Children.Add(b);
+            buttons[i].Width = double.NaN;
+            buttons[i].MinWidth = 104;
+            p.Children.Add(i == 0 ? Look.Primary(buttons[i]) : buttons[i]);
         }
 
         return p;
     }
 
-    public static Control Dialog(params Control[] rows)
+    /// <summary>Содержимое окна: заголовок, пояснение и поля.</summary>
+    public static Control Dialog(string title, string? subtitle, params Control[] rows)
     {
-        var p = new StackPanel { Margin = new Thickness(16), Spacing = 4 };
+        var p = new StackPanel { Margin = new Thickness(24, 20, 24, 22), Spacing = 6 };
+        p.Children.Add(new TextBlock { Text = title, FontSize = 19, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
+        if (!string.IsNullOrEmpty(subtitle))
+        {
+            TextBlock hint = Look.Hint(subtitle);
+            hint.Margin = new Thickness(0, 0, 0, 6);
+            p.Children.Add(hint);
+        }
+
         foreach (Control c in rows)
         {
             p.Children.Add(c);

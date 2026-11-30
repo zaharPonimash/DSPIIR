@@ -16,7 +16,7 @@ public sealed class App : Application
 {
     public override void Initialize()
     {
-        Styles.Add(new FluentTheme());
+        Look.Apply(this);
         // Стили редактора кода (подсветка синтаксиса в окне кода для платы)
         Styles.Add(new StyleInclude(new Uri("avares://DSPIIR.Desktop")) { Source = new Uri("avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml") });
     }

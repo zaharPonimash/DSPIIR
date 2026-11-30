@@ -29,8 +29,8 @@ public sealed partial class MainWindow
         ("stm32f4", "STM32F4 (Cortex-M4F)"), ("atmega328p", "Arduino Uno (ATmega328P)"));
     private readonly ComboBox _lang = Choice(("c_pico_sdk", "C, Pico SDK (CMake)"), ("c_arduino", "C, Arduino (скетч .ino)"), ("c_esp_idf", "C, ESP-IDF"),
         ("c_generic", "C, переносимый (любой компилятор)"), ("micropython", "MicroPython"));
-    private readonly TextBox _modName = new() { Text = "syn384_441", Width = 230 };
-    private readonly TextBox _port = new() { Text = "COM8", Width = 230 };
+    private readonly TextBox _modName = new() { Text = "syn384_441" };
+    private readonly TextBox _port = new() { Text = "COM8" };
     private readonly SchemeView _fwScheme = new() { MinHeight = 140 };
     private readonly SpecView _fwSpec = new();
     private readonly CodeView _fwCode = new();
@@ -49,10 +49,11 @@ public sealed partial class MainWindow
             ("Требуемое ОСШ, дБ", _snr, "Качество тракта: отношение сигнал/шум выхода относительно идеального сигнала."),
             ("Плата", _synBoard, "Вычислитель: по его ОЗУ, флеш-памяти и тактам отсеиваются и ранжируются варианты."),
             ("Допустимая загрузка", _maxLoad, "Доля производительности ядра, которую может занять тракт (0,8 — 80 %)."));
-        tz.Children.Insert(0, new TextBlock { Text = "Синтез тракта по ТЗ (методология п. 2.5)", FontWeight = FontWeight.SemiBold, FontSize = 15 });
-        tz.Children.Add(Button("Синтезировать тракт по ТЗ", RunSynthesis,
+        tz.Children.Insert(0, Look.Title("Синтез тракта по ТЗ"));
+        tz.Children.Insert(1, Look.Hint("Программа сама подберет структуру и параметры тракта под требования и плату (методология п. 2.5)."));
+        tz.Children.Add(Look.Primary(Button("Синтезировать тракт по ТЗ", RunSynthesis,
             "Перебор структур и параметров, отсев по правилам 1 и 2, моделирование в Q16, отсев по памяти и загрузке, проверка лучших; " +
-            "выбирается самый дешевый на плате вариант, выполняющий ТЗ."));
+            "выбирается самый дешевый на плате вариант, выполняющий ТЗ.")));
 
         var form = Form(
             ("Схема", _scheme, "Структура тракта: ИГФ + корректор + Фэрроу (методология диссертации) или стандартный полифазный КИХ."),
@@ -61,28 +62,49 @@ public sealed partial class MainWindow
             ("p, степень Фэрроу", _p, "Степень полинома Лагранжа в фильтре Фэрроу: 1, 3 или 5."),
             ("Тестовый сигнал", _signal, "Сигнал для моделирования: тоны в полосе B, как в главе 2 диссертации."),
             ("Длительность, с", _dur, "Длина тестового сигнала."));
-        form.Children.Add(new TextBlock { Text = "Действия", FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 12, 0, 0) });
+        form.Children.Add(Look.Section("Действия"));
         form.Children.Add(Button("Построить схему", async () => await RunResampler("resampler_design"),
             "Звенья тракта, частоты между ними, число операций и задержка; схема рисуется справа."));
         form.Children.Add(Button("Смоделировать (double и Q16)", async () => await RunResampler("resampler_simulate"),
             "Прогнать тестовый сигнал: ОСШ относительно стандартной схемы и идеального сигнала, шум квантования Q16."));
         form.Children.Add(Button("Спектры входа и выхода", RunResamplerSpectra, "Спектры сигнала до и после тракта в double и Q16."));
-        form.Children.Insert(0, new TextBlock { Text = "Ручная схема (те же F_S, F_T, B)", FontWeight = FontWeight.SemiBold, FontSize = 15, Margin = new Thickness(0, 16, 0, 0) });
-        var left = new ScrollViewer { Content = new StackPanel { Children = { tz, form } } };
+        form.Children.Insert(0, Look.Title("Ручная схема"));
+        form.Children.Insert(1, Look.Hint("Свои структура и параметры; частоты F_S, F_T и полоса B — из формы выше."));
+        var left = new ScrollViewer { Content = new StackPanel { Children = { Look.Card(tz, 16), Look.Card(form, 16) } }, Margin = new Thickness(0, 4, 0, 0) };
 
-        var plots = new Grid { RowDefinitions = new RowDefinitions("*,*"), ColumnDefinitions = new ColumnDefinitions("*,*") };
-        for (int i = 0; i < _resCharts.Length; i++)
+        // Графики: два на два; в узком окне (открыт ассистент) — один под другим с прокруткой
+        var plotGrid = new Grid();
+        Border[] cards = [.. _resCharts.Select(c => Look.Card(c, 6))];
+        plotGrid.Children.AddRange(cards);
+        var plots = new ScrollViewer { Content = plotGrid };
+        bool? narrowNow = null;
+        void Arrange(bool narrow)
         {
-            Grid.SetRow(_resCharts[i], i / 2);
-            Grid.SetColumn(_resCharts[i], i % 2);
-            plots.Children.Add(_resCharts[i]);
+            if (narrowNow == narrow)
+            {
+                return;
+            }
+
+            narrowNow = narrow;
+            plotGrid.RowDefinitions = new RowDefinitions(narrow ? "300,300,300,300" : "*,*");
+            plotGrid.ColumnDefinitions = new ColumnDefinitions(narrow ? "*" : "*,*");
+            plots.VerticalScrollBarVisibility = narrow ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
+            for (int i = 0; i < cards.Length; i++)
+            {
+                Grid.SetRow(cards[i], narrow ? i : i / 2);
+                Grid.SetColumn(cards[i], narrow ? 0 : i % 2);
+            }
         }
 
-        var right = new Grid { RowDefinitions = new RowDefinitions("170,190,*"), Margin = new Thickness(8) };
-        Grid.SetRow(_resOut, 1);
+        Arrange(false);
+        plots.SizeChanged += (_, e) => Arrange(e.NewSize.Width < 620);
+
+        Border outCard = Look.Card(_resOut, 4);
+        var right = new Grid { RowDefinitions = new RowDefinitions("180,190,*"), Margin = new Thickness(0, 4, 0, 0) };
+        Grid.SetRow(outCard, 1);
         Grid.SetRow(plots, 2);
         right.Children.Add(Framed(_resScheme));
-        right.Children.Add(_resOut);
+        right.Children.Add(outCard);
         right.Children.Add(plots);
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
@@ -153,7 +175,12 @@ public sealed partial class MainWindow
         Plots.Scatter(_resCharts[0], "Варианты: ОСШ и затраты", cycles ? "такты, млн/с" : "умножений, млн/с", "ОСШ, дБ", [.. series]);
     }
 
-    private static Control Framed(Control c) => new Border { BorderBrush = Brushes.LightGray, BorderThickness = new Thickness(1), Child = c, Margin = new Thickness(0, 0, 0, 6) };
+    /// <summary>Схема в карточке; если звенья не помещаются по ширине — горизонтальная прокрутка.</summary>
+    private static Control Framed(Control c) => Look.Card(new ScrollViewer
+    {
+        Content = c, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+        VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+    }, 4);
 
     private Dictionary<string, object?> ResamplerArgs() => new()
     {
@@ -216,7 +243,9 @@ public sealed partial class MainWindow
             ("Язык и среда", _lang, "В каком виде получить программу. Pico SDK и Arduino собираются здесь же кнопкой «Собрать»."),
             ("Имя кода", _modName, "Латиница, цифры и «_». Из него получатся файлы <имя>.c и <имя>.h и функции <имя>_init(), <имя>_process()."),
             ("COM-порт платы", _port, "Нужен только для «Запустить на плате»; порт должен быть разрешен в settings.json."));
-        form.Children.Add(new TextBlock { Text = "Действия по порядку", FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 12, 0, 0) });
+        form.Children.Insert(0, Look.Title("Код для платы"));
+        form.Children.Insert(1, Look.Hint("Схема с другой вкладки переводится в программу для микроконтроллера, собирается и проверяется."));
+        form.Children.Add(Look.Section("Действия по порядку"));
         form.Children.Add(Button("1. Оценить на плате", async () => await RunFirmware("firmware_estimate"),
             "Без генерации: сколько тактов и памяти займет схема и успевает ли плата в реальном времени."));
         form.Children.Add(Button("2. Сгенерировать код", async () => await RunFirmware("firmware_generate"),
@@ -237,14 +266,15 @@ public sealed partial class MainWindow
         };
         _fwSpec.Message("Нажмите «Оценить на плате» или «Сгенерировать код»: здесь появится спецификация схемы — ТЗ, звенья, оценка на плате и память.");
 
-        var right = new Grid { RowDefinitions = new RowDefinitions("160,*"), Margin = new Thickness(8) };
-        Grid.SetRow(_fwTabs, 1);
+        Border tabsCard = Look.Card(_fwTabs, 8);
+        var right = new Grid { RowDefinitions = new RowDefinitions("170,*"), Margin = new Thickness(0, 4, 0, 0) };
+        Grid.SetRow(tabsCard, 1);
         right.Children.Add(Framed(_fwScheme));
-        right.Children.Add(_fwTabs);
+        right.Children.Add(tabsCard);
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
         Grid.SetColumn(right, 1);
-        grid.Children.Add(form);
+        grid.Children.Add(new ScrollViewer { Content = Look.Card(form, 16), Margin = new Thickness(0, 4, 0, 0) });
         grid.Children.Add(right);
         return grid;
     }
