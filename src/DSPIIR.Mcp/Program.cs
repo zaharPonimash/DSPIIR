@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Protocol;
+using DSPIIR.Mcp;
 using DSPIIR.Mcp.Plots;
 using DSPIIR.Mcp.Tools;
 using ModelContextProtocol.Server;
@@ -21,7 +22,7 @@ object[] tools = [new InfoTools(), new ResamplingTools(), new SynthesisTools(), 
 var serverInfo = new Implementation { Name = "dspiir", Version = "2.0.0" };
 
 // Инструменты AIF; к ответам инструментов анализа и моделирования добавляются графики PNG (блоки image MCP)
-McpServerTool[] mcpTools = [.. McpToolBridge.CreateMcpTools(tools).Select(t => ServerPlots.Tools.Contains(t.ProtocolTool.Name) ? new PlotTool(t) : t)];
+McpServerTool[] mcpTools = [.. McpToolBridge.CreateMcpTools(tools).Select(t => ServerPlots.Tools.Contains(t.ProtocolTool.Name) ? new PlotTool(t) : t).Select(t => new StatusTool(t))];
 
 int http = Array.IndexOf(args, "--http");
 if (http >= 0)

@@ -75,6 +75,9 @@ public sealed partial class MainWindow : Window
 
         Lock(true);
         _mcp.Log += line => Dispatcher.UIThread.Post(() => _log.Text += line + Environment.NewLine);
+        // Статусы сервера во время долгого вызова — в строке состояния; по окончании — снова описание сервера
+        _mcp.Status += (tool, m) => Dispatcher.UIThread.Post(() => _status.Text = $"{tool}: {m}");
+        _mcp.Done += _ => Dispatcher.UIThread.Post(() => _status.Text = "Сервер: " + _mcp.ServerDescription);
         Opened += async (_, _) => await Connect();
         Closed += async (_, _) => await _mcp.DisposeAsync();
     }
@@ -674,9 +677,10 @@ public sealed partial class MainWindow : Window
     /// <summary>Вызов инструмента и показ ответа в поле; ошибка ТЗ — красным текстом.</summary>
     private async Task<JsonElement?> Show(TextBox target, string tool, Dictionary<string, object?> args, Func<JsonElement, string> format)
     {
-        target.Text = $"Вызов {tool}...";
+        string calling = $"Вызов {tool}...";
+        target.Text = calling;
         target.Foreground = Brushes.Black;
-        (bool isError, string text) = await _mcp.CallAsync(tool, args);
+        (bool isError, string text) = await _mcp.CallAsync(tool, args, m => Dispatcher.UIThread.Post(() => target.Text = calling + Environment.NewLine + m));
         if (isError)
         {
             target.Foreground = Brushes.Firebrick;

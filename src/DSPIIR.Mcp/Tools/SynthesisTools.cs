@@ -1,3 +1,4 @@
+using DSPIIR.Core;
 using System.ComponentModel;
 using AI.LLM.Agents.Tools;
 using DSPIIR.Core.Boards;
@@ -33,7 +34,7 @@ public sealed class SynthesisTools
         ToolJson.Run(() =>
         {
             string b = SpecNormalizer.BoardAlias(board), l = SpecNormalizer.LanguageAlias(language);
-            return Synthesizer.Run(new SynthesisSpec(sourceRate, targetRate, band, snrDb, b, l, maxLoad), BoardCatalog.Get(b));
+            return Synthesizer.Run(new SynthesisSpec(sourceRate, targetRate, band, snrDb, b, l, maxLoad), BoardCatalog.Get(b), ToolStatus.Report);
         });
 
     private const string Any = "Как написал пользователь (строкой); не угадывать, если не названо";

@@ -1,3 +1,4 @@
+using DSPIIR.Core;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -101,6 +102,8 @@ public static class ToolRunner
         }
 
         string command = exe + " " + string.Join(" ", psi.ArgumentList.Select(a => a.Contains(' ') ? "\"" + a + "\"" : a));
+        string what = Path.GetFileNameWithoutExtension(exe) + (psi.ArgumentList.Count > 0 && !psi.ArgumentList[0].StartsWith('-') ? " " + psi.ArgumentList[0] : string.Empty);
+        ToolStatus.Report($"Запуск {what}");
         var watch = Stopwatch.StartNew();
         using Process p = Process.Start(psi)!;
         var output = new StringBuilder();
@@ -124,6 +127,7 @@ public static class ToolRunner
         }
 
         p.WaitForExit();
+        ToolStatus.Report($"{what}: {(p.ExitCode == 0 ? "готово" : $"код {p.ExitCode}")} за {watch.Elapsed.TotalSeconds:0.0} с");
         return new ToolRun(command, p.ExitCode, output.ToString(), watch.Elapsed.TotalSeconds);
     }
 }

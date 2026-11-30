@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -14,6 +15,12 @@ public sealed class McpConnection : IAsyncDisposable
 
     /// <summary>Событие журнала: имя инструмента, аргументы и итог вызова.</summary>
     public event Action<string>? Log;
+
+    /// <summary>Статус долгого вызова от сервера (notifications/progress): имя инструмента и текст шага.</summary>
+    public event Action<string, string>? Status;
+
+    /// <summary>Вызов окончен (для возврата строки состояния).</summary>
+    public event Action<string>? Done;
 
     public IReadOnlyList<McpClientTool> Tools { get; private set; } = [];
 
@@ -64,8 +71,11 @@ public sealed class McpConnection : IAsyncDisposable
         Log?.Invoke($"подключено: {ServerDescription}");
     }
 
-    /// <summary>Вызов инструмента MCP. Ошибка ТЗ приходит текстом с признаком isError.</summary>
-    public async Task<(bool IsError, string Text)> CallAsync(string tool, Dictionary<string, object?> args)
+    /// <summary>
+    /// Вызов инструмента MCP. Ошибка ТЗ приходит текстом с признаком isError. Клиент передает progressToken, и сервер присылает
+    /// шаги долгой операции (синтез, сборка, запись на плату, замер, ассистент) — событие <see cref="Status"/> и onStatus.
+    /// </summary>
+    public async Task<(bool IsError, string Text)> CallAsync(string tool, Dictionary<string, object?> args, Action<string>? onStatus = null)
     {
         if (_client == null)
         {
@@ -76,10 +86,49 @@ public sealed class McpConnection : IAsyncDisposable
         var shown = args.ToDictionary(a => a.Key, a => a.Key.Contains("key", StringComparison.OrdinalIgnoreCase) && a.Key != "keyVariable" && a.Value is string { Length: > 0 } ? "•••" : a.Value);
         Log?.Invoke($"tools/call {tool} {JsonSerializer.Serialize(shown)}");
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        CallToolResult r = await _client.CallToolAsync(tool, args);
+        var progress = new StatusProgress(m =>
+        {
+            Log?.Invoke($"  статус: {m}");
+            Status?.Invoke(tool, m);
+            onStatus?.Invoke(m);
+        });
+        CallToolResult r;
+        try
+        {
+            r = await _client.CallToolAsync(tool, args, progress);
+        }
+        finally
+        {
+            Done?.Invoke(tool);
+        }
+
         string text = string.Concat(r.Content.OfType<TextContentBlock>().Select(c => c.Text));
         Log?.Invoke($"  ответ за {watch.ElapsedMilliseconds} мс, {(r.IsError == true ? "ошибка: " + text : text.Length + " символов JSON")}");
         return (r.IsError == true, text);
+    }
+
+    /// <summary>
+    /// Статусы по номеру шага: клиент MCP обрабатывает уведомления параллельно, и шаг 3 может прийти раньше шага 2. Показывается
+    /// только шаг новее уже показанного — строка состояния не откатывается назад.
+    /// </summary>
+    private sealed class StatusProgress(Action<string> report) : IProgress<ProgressNotificationValue>
+    {
+        private readonly object _gate = new();
+        private float _shown;
+
+        public void Report(ProgressNotificationValue value)
+        {
+            lock (_gate)
+            {
+                if (value.Progress <= _shown || string.IsNullOrEmpty(value.Message))
+                {
+                    return;
+                }
+
+                _shown = value.Progress;
+                report(value.Message);
+            }
+        }
     }
 
     public async ValueTask DisposeAsync()

@@ -192,6 +192,7 @@ public static partial class BoardRunner
             Directory.Delete(dir, true);
         }
 
+        ToolStatus.Report("Генерация программы замера");
         FirmwareGenerator.Generate(design, name, "c_arduino", dir);
         foreach (string ino in Directory.GetFiles(dir, "*.ino"))
         {
@@ -200,6 +201,7 @@ public static partial class BoardRunner
 
         bool withFloat = File.Exists(Path.Combine(dir, $"{name}_f.h"));
         File.WriteAllText(Path.Combine(dir, $"{name}_bench.ino"), Sketch(name, withFloat), new UTF8Encoding(false));
+        ToolStatus.Report($"Сборка для {board.Name}");
         BuildResult build = Toolchains.Build(dir, name, "c_arduino", board);
         double? model = DesignModel.Estimate(design, board).CyclesPerOutput;
         BoardRunResult Fail(string flash, string error, string log = "") =>
@@ -217,6 +219,7 @@ public static partial class BoardRunner
         string? drive = Uf2Drive();
         if (port != null && SerialPort.GetPortNames().Contains(port, StringComparer.OrdinalIgnoreCase))
         {
+            ToolStatus.Report($"Запись на плату через {port}");
             ToolRun up = ToolRunner.Run(cli!, ["upload", "-p", port, "--fqbn", fqbn, "--input-dir", Path.Combine(Path.Combine(s.Work, "build", $"{name}_bench"), "_out")], timeoutSeconds: 180, env: ToolPaths.ArduinoEnv());
             flash = up.Command;
             if (!up.Ok)
@@ -226,6 +229,7 @@ public static partial class BoardRunner
         }
         else if (drive != null && build.Artifact.EndsWith(".uf2", StringComparison.Ordinal))
         {
+            ToolStatus.Report($"Запись UF2 на диск загрузчика {drive}");
             File.Copy(build.Artifact, Path.Combine(drive, Path.GetFileName(build.Artifact)), true);
             flash = $"копирование {Path.GetFileName(build.Artifact)} на диск загрузчика {drive}";
         }
@@ -237,12 +241,14 @@ public static partial class BoardRunner
         }
 
         // После записи плата перезапускается: ждем разрешенный порт
+        ToolStatus.Report("Ожидание порта платы после записи");
         string? runPort = WaitPort(s, port, 40);
         if (runPort == null)
         {
             return Fail(flash, "после записи разрешенный порт не появился" + (port == null ? " (allowedPorts пуст или плата на другом порту)" : $" ({port})"));
         }
 
+        ToolStatus.Report($"Замер на плате (проходов: {passes}), порт {runPort}");
         List<string> lines = ReadResults(runPort, name, passes * (withFloat ? 2 : 1), timeoutSeconds);
         var all = new List<BoardPass>();
         string? chk = null;

@@ -301,10 +301,7 @@ public static class Synthesizer
             try
             {
                 d = Build(v, fs, ft, band);
-                if (done % 5 == 0)
-                {
-                    progress?.Invoke($"Моделирование {done} из {grid.Count}: {v.Text}");
-                }
+                progress?.Invoke($"Моделирование {done} из {grid.Count}: {v.Text}");
 
                 snr = Snr(d, x, sel, ft);
             }

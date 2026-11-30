@@ -93,13 +93,14 @@ public static class AssistantService
         agent.OnStepCompleted += (_, st) =>
         {
             step = st.StepNumber;
-            foreach (var c in st.ToolCalls ?? [])
-            {
-                progress?.Invoke($"Шаг {st.StepNumber}: вызов {c.Function?.Name}");
-            }
         };
-        agent.OnToolExecuted += (_, r) => calls.Add(new AssistantToolCall(step + 1, r.ToolName, string.Empty, IsError(r.Content), Short(r.Content)));
+        agent.OnToolExecuted += (_, r) =>
+        {
+            calls.Add(new AssistantToolCall(step + 1, r.ToolName, string.Empty, IsError(r.Content), Short(r.Content)));
+            progress?.Invoke($"{r.ToolName}: {(IsError(r.Content) ? "ошибка" : "готово")}; запрос к модели");
+        };
         var watch = Stopwatch.StartNew();
+        progress?.Invoke($"Запрос к модели {(s.Backend == LlmBackends.Scripted ? "сценарий" : s.EffectiveModel)} ({s.BackendInfo.Name})");
         AgentResult result = await agent.RunAsync(message, cancellationToken);
 
         // Аргументы вызовов — из шагов агента (событие инструмента их не несет)

@@ -1,3 +1,4 @@
+using DSPIIR.Core;
 using System.ComponentModel;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -117,5 +118,5 @@ public sealed class AssistantTools
     public string Ask(
         [ToolParameter(Message)][Description(Message)] string message,
         [ToolParameter(History, Required = false)][Description(History)] ChatTurn[]? history = null) =>
-        ToolJson.Run(() => AssistantService.AskAsync(message, history).GetAwaiter().GetResult());
+        ToolJson.Run(() => AssistantService.AskAsync(message, history, ToolStatus.Report).GetAwaiter().GetResult());
 }

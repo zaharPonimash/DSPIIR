@@ -66,6 +66,7 @@ public sealed class PlotTool : DelegatingMcpServerTool
             return result;
         }
 
+        DSPIIR.Core.ToolStatus.Report("Рисуются графики");
         foreach (PlotImage img in ServerPlots.For(_protocolTool.Name, json))
         {
             result.Content.Add(ImageContentBlock.FromBytes(img.Png, "image/png"));

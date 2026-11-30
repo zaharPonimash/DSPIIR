@@ -86,7 +86,14 @@ await session.Dispatch(async () =>
     // Синтез по ТЗ 1 диссертации: 384 в 44,1 кГц, B = 4 кГц, ОСШ 60 дБ, RP2040
     w.GetLogicalDescendants().OfType<TextBox>().First(t => t.Text == "20000").Text = "4000";
     Dispatcher.UIThread.RunJobs();
-    await Snap.Click(w, "Синтезировать тракт по ТЗ");
+    // Статусы сервера (notifications/progress) во время синтеза: кадр в середине моделирования
+    Button synth = w.GetLogicalDescendants().OfType<Button>().First(x => (x.Content as string)?.StartsWith("Синтезировать тракт по ТЗ", StringComparison.Ordinal) == true);
+    synth.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    await Snap.Until(() => w.ServerStatus.Contains("Моделирование", StringComparison.Ordinal), 60);
+    Snap.Save(w, outDir, "06a0-synthesis-status.png");
+    Console.WriteLine($"статус: {w.ServerStatus}");
+    await Snap.Until(() => synth.IsEnabled);
+    await Snap.Settle();
     Snap.Save(w, outDir, "06a-synthesis-384-44100-b4k-60db.png");
 
     // Ассистент: окно провайдера и вопрос на естественном языке (случай 1 оценки агента диссертации), модель по настройкам

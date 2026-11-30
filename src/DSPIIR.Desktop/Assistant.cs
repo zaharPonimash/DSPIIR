@@ -348,8 +348,9 @@ public sealed class AssistantPanel : Border
         var progress = new TextBlock { Foreground = AssistantTheme.Muted, FontStyle = FontStyle.Italic, Text = "Ассистент думает..." };
         _feed.Children.Add(progress);
         var started = DateTime.UtcNow;
-        var timer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background,
-            (_, _) => progress.Text = $"Ассистент думает и вызывает инструменты... {(DateTime.UtcNow - started).TotalSeconds:0} с");
+        string step = "Ассистент думает и вызывает инструменты";
+        void Tick() => progress.Text = $"{step}... {(DateTime.UtcNow - started).TotalSeconds:0} с";
+        var timer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => Tick());
         timer.Start();
         ScrollEnd();
         try
@@ -358,7 +359,11 @@ public sealed class AssistantPanel : Border
             {
                 ["message"] = message, ["history"] = _history.Select(h => new { role = h.Role, text = h.Text }).ToArray(),
             };
-            (bool err, string resp) = await _mcp.CallAsync("assistant_ask", args);
+            (bool err, string resp) = await _mcp.CallAsync("assistant_ask", args, m => Dispatcher.UIThread.Post(() =>
+            {
+                step = m;
+                Tick();
+            }));
             _feed.Children.Remove(progress);
             if (err)
             {
