@@ -14,34 +14,34 @@ namespace DSPIIR.Mcp.Tools;
 /// <summary>Профили плат, генерация кода, сборка и сверка (инструменты 5а, 5в, 6).</summary>
 public sealed class FirmwareTools
 {
-    private const string Board = "Плата: rp2040 (Raspberry Pi Pico), esp32, esp32s3, stm32f4, atmega328p (Arduino Uno) или другой профиль из board_list";
-    private const string DesignPath = "Путь к design.json Python-версии srcsynth (тогда нужна sourceRate)";
-    private const string Structure = "Структура методологии: ПФ, Ф, ПФM+Ф, ИГФ+К+Ф, ИГФ+К+ПФ, ПФ+ПФ (или pph, farrow, pph_m_farrow, cic_k_farrow, cic_k_pph, pph_pph)";
-    private const string Scheme = "Схема этапа 1: polyphase (= ПФ), cic_corrector_farrow (= ИГФ+К+Ф), chain (своя цепочка stages)";
-    private const string Src = "F_S, Гц";
-    private const string Dst = "F_T, Гц";
-    private const string Band = "Полоса сигнала, Гц";
-    private const string A = "A, затухание КИХ по Кайзеру, дБ (ПФ, ИГФ+К+ПФ, ПФ+ПФ); по умолчанию 80";
-    private const string K = "K, каскадов ИГФ; по умолчанию 4";
-    private const string O = "O, коэффициентов корректора (нечетное); по умолчанию 31";
-    private const string P = "p, степень полинома Фэрроу: 1, 3, 5; по умолчанию 3";
-    private const string M = "M, кратность предварительного повышения (ПФM+Ф); по умолчанию 2";
-    private const string L2 = "Длина КИХ перед Фэрроу (ПФM+Ф); по умолчанию 31";
-    private const string Stages = "Звенья цепочки для scheme = chain (как в resampler_design)";
-    private const string Fs = "Для БИХ: частота дискретизации, Гц";
-    private const string Sos = "Для БИХ: звенья [[b0, b1, b2, a0, a1, a2], ...]";
-    private const string FirTaps = "Для КИХ: коэффициенты h из fir_design (одно звено fir без изменения частоты, Q16); нужна sampleRate";
-    private const string Family = "Для БИХ: тип (butterworth, chebyshev1, chebyshev2, elliptic, bessel)";
-    private const string BandType = "Для БИХ: вид полосы (lowpass, highpass, bandpass, bandstop)";
-    private const string Pass = "Для БИХ: границы пропускания, Гц";
-    private const string Stop = "Для БИХ: границы задерживания, Гц";
-    private const string Ripple = "Для БИХ: неравномерность, дБ; по умолчанию 1";
-    private const string Atten = "Для БИХ: затухание, дБ; по умолчанию 40";
-    private const string Order = "Для БИХ: порядок (0 — по ТЗ)";
-    private const string Cutoff = "Для БИХ: частоты среза при заданном порядке, Гц";
-    private const string Name = "Имя модуля: латиница, цифры, подчеркивание; по умолчанию dspiir_design";
-    private const string Lang = "Язык и среда: c_pico_sdk (Pico SDK), c_arduino (Arduino для любой платы), c_esp_idf (ESP-IDF), c_generic (переносимый C), micropython";
-    private const string OutDir = "Папка проекта; по умолчанию рабочая папка DSPIIR\\projects\\<имя>_<язык>";
+    internal const string Board = "Плата: rp2040 (Raspberry Pi Pico), esp32, esp32s3, stm32f4, atmega328p (Arduino Uno) или другой профиль из board_list";
+    internal const string DesignPath = "Путь к design.json Python-версии srcsynth (тогда нужна sourceRate)";
+    internal const string Structure = "Структура методологии: ПФ, Ф, ПФM+Ф, ИГФ+К+Ф, ИГФ+К+ПФ, ПФ+ПФ (или pph, farrow, pph_m_farrow, cic_k_farrow, cic_k_pph, pph_pph)";
+    internal const string Scheme = "Схема этапа 1: polyphase (= ПФ), cic_corrector_farrow (= ИГФ+К+Ф), chain (своя цепочка stages)";
+    internal const string Src = "F_S, Гц";
+    internal const string Dst = "F_T, Гц";
+    internal const string Band = "Полоса сигнала, Гц";
+    internal const string A = "A, затухание КИХ по Кайзеру, дБ (ПФ, ИГФ+К+ПФ, ПФ+ПФ); по умолчанию 80";
+    internal const string K = "K, каскадов ИГФ; по умолчанию 4";
+    internal const string O = "O, коэффициентов корректора (нечетное); по умолчанию 31";
+    internal const string P = "p, степень полинома Фэрроу: 1, 3, 5; по умолчанию 3";
+    internal const string M = "M, кратность предварительного повышения (ПФM+Ф); по умолчанию 2";
+    internal const string L2 = "Длина КИХ перед Фэрроу (ПФM+Ф); по умолчанию 31";
+    internal const string Stages = "Звенья цепочки для scheme = chain (как в resampler_design)";
+    internal const string Fs = "Для БИХ: частота дискретизации, Гц";
+    internal const string Sos = "Для БИХ: звенья [[b0, b1, b2, a0, a1, a2], ...]";
+    internal const string FirTaps = "Для КИХ: коэффициенты h из fir_design (одно звено fir без изменения частоты, Q16); нужна sampleRate";
+    internal const string Family = "Для БИХ: тип (butterworth, chebyshev1, chebyshev2, elliptic, bessel)";
+    internal const string BandType = "Для БИХ: вид полосы (lowpass, highpass, bandpass, bandstop)";
+    internal const string Pass = "Для БИХ: границы пропускания, Гц";
+    internal const string Stop = "Для БИХ: границы задерживания, Гц";
+    internal const string Ripple = "Для БИХ: неравномерность, дБ; по умолчанию 1";
+    internal const string Atten = "Для БИХ: затухание, дБ; по умолчанию 40";
+    internal const string Order = "Для БИХ: порядок (0 — по ТЗ)";
+    internal const string Cutoff = "Для БИХ: частоты среза при заданном порядке, Гц";
+    internal const string Name = "Имя модуля: латиница, цифры, подчеркивание; по умолчанию dspiir_design";
+    internal const string Lang = "Язык и среда: c_pico_sdk (Pico SDK), c_arduino (Arduino для любой платы), c_esp_idf (ESP-IDF), c_generic (переносимый C), micropython";
+    internal const string OutDir = "Папка проекта; по умолчанию рабочая папка DSPIIR\\projects\\<имя>_<язык>";
 
     [AgentTool("board_list", "Профили плат (частота, ядро, FPU, DSP-инструкции, MAC, разрядность, ОЗУ и флеш, языки, веса модели тактов) и найденные " +
         "на компьютере утилиты сборки и прошивки. Новая плата добавляется файлом boards/<id>.json.")]
@@ -155,8 +155,8 @@ public sealed class FirmwareTools
         return text.Length <= Limit ? text : text[..Limit] + $"\n/* ... файл обрезан для показа: {text.Length} знаков, полностью в {path} */\n";
     }
 
-    private const string ProjectDir = "Папка проекта из firmware_generate";
-    private const string Ram = "Разместить таблицы коэффициентов в ОЗУ (-DRS_COEF_STORAGE=): на RP2040 таблицы больше 16 КБ во флеш-памяти работают медленнее из-за кеша XIP";
+    internal const string ProjectDir = "Папка проекта из firmware_generate";
+    internal const string Ram = "Разместить таблицы коэффициентов в ОЗУ (-DRS_COEF_STORAGE=): на RP2040 таблицы больше 16 КБ во флеш-памяти работают медленнее из-за кеша XIP";
 
     [AgentTool("firmware_build", "Собрать сгенерированный проект имеющимся тулчейном: c_arduino — arduino-cli для платы профиля (RP2040, ATmega; ESP32 и " +
         "STM32 — если установлено ядро), c_generic — компилятор C на компьютере (MSVC), micropython — проверка синтаксиса CPython. Возвращает успех, " +
@@ -177,9 +177,9 @@ public sealed class FirmwareTools
             return Toolchains.Build(outputDir, name, language, BoardCatalog.Get(board), coefficientsInRam);
         });
 
-    private const string Signal = "Тестовый сигнал: wide (Ш), narrow (У) или свои tones; амплитуда 0,18 на тон";
-    private const string Tones = "Свои тоны, Гц";
-    private const string Dur = "Длительность, с; по умолчанию 0,1";
+    internal const string Signal = "Тестовый сигнал: wide (Ш), narrow (У) или свои tones; амплитуда 0,18 на тон";
+    internal const string Tones = "Свои тоны, Гц";
+    internal const string Dur = "Длительность, с; по умолчанию 0,1";
 
     [AgentTool("firmware_verify_host", "Побитная сверка кода C с целочисленной моделью DSPIIR на компьютере: схема генерируется, собирается MSVC с обвязкой, " +
         "обрабатывает тестовый сигнал в Q16 блоками по 64 отсчета; выход сравнивается с моделью AIF той же схемы. Возвращает признак побитного совпадения, " +
@@ -222,57 +222,8 @@ public sealed class FirmwareTools
             return new { design = d.Origin, inputSamples = x.Length, result = Toolchains.VerifyOnHost(d, name, x) };
         });
 
-    [AgentTool("board_detect", "Что подключено к компьютеру: последовательные порты с описанием и VID:PID USB (Raspberry Pi Pico — 2E8A), диск загрузчика " +
-        "RP2040 (режим BOOTSEL) и порты, с которыми владелец разрешил работать (allowedPorts в settings.json).")]
-    public string Detect() => ToolJson.Run(BoardRunner.Detect);
-
-    private const string Port = "Порт платы (например COM8); должен быть в allowedPorts settings.json. Не задан — запись копированием UF2 на диск загрузчика " +
-        "и чтение с первого разрешенного порта";
-    private const string Passes = "Проходов замера по 0,5 с (первый отбрасывается); по умолчанию 4";
-
-    [AgentTool("board_run", "Запуск на плате (отладка, этап 3а): схема генерируется (c_arduino) с программой замера DSPIIR, собирается arduino-cli, " +
-        "записывается на плату через разрешенный порт или копированием UF2 на диск загрузчика, с порта читаются строки результата. Возвращает такты " +
-        "на выходной отсчет на плате (целочисленный вариант и с плавающей запятой), такты по модели и отличие модели от платы, а также " +
-        "побитную проверку: контрольная сумма FNV-1a выхода платы на известном входе (64 блока по 64 отсчета) сравнивается с той же суммой " +
-        "по модели DSPIIR. Работает только с портами из allowedPorts. Схема задается как в firmware_estimate.")]
-    public string RunOnBoard(
-        [ToolParameter(Board)][Description(Board)] string board,
-        [ToolParameter(Port, Required = false)][Description(Port)] string? port = null,
-        [ToolParameter(Name, Required = false)][Description(Name)] string name = "dspiir_design",
-        [ToolParameter(Passes, Required = false)][Description(Passes)] int passes = 4,
-        [ToolParameter(Structure, Required = false)][Description(Structure)] string? structure = null,
-        [ToolParameter(Scheme, Required = false)][Description(Scheme)] string? scheme = null,
-        [ToolParameter(DesignPath, Required = false)][Description(DesignPath)] string? designPath = null,
-        [ToolParameter(Src, Required = false)][Description(Src)] int sourceRate = 0,
-        [ToolParameter(Dst, Required = false)][Description(Dst)] int targetRate = 0,
-        [ToolParameter(Band, Required = false)][Description(Band)] double band = 0,
-        [ToolParameter(A, Required = false)][Description(A)] double attenuationDb = 80,
-        [ToolParameter(K, Required = false)][Description(K)] int cicStages = 4,
-        [ToolParameter(O, Required = false)][Description(O)] int correctorTaps = 31,
-        [ToolParameter(P, Required = false)][Description(P)] int farrowOrder = 3,
-        [ToolParameter(M, Required = false)][Description(M)] int m = 2,
-        [ToolParameter(L2, Required = false)][Description(L2)] int l2 = 31,
-        [ToolParameter(Stages, Required = false)][Description(Stages)] ChainStage[]? stages = null,
-        [ToolParameter(Fs, Required = false)][Description(Fs)] double sampleRate = 0,
-        [ToolParameter(Sos, Required = false)][Description(Sos)] double[][]? sos = null,
-        [ToolParameter(FirTaps, Required = false)][Description(FirTaps)] double[]? firTaps = null,
-        [ToolParameter(Family, Required = false)][Description(Family)] string? family = null,
-        [ToolParameter(BandType, Required = false)][Description(BandType)] string? bandType = null,
-        [ToolParameter(Pass, Required = false)][Description(Pass)] double[]? passEdges = null,
-        [ToolParameter(Stop, Required = false)][Description(Stop)] double[]? stopEdges = null,
-        [ToolParameter(Ripple, Required = false)][Description(Ripple)] double rippleDb = 1,
-        [ToolParameter(Atten, Required = false)][Description(Atten)] double iirAttenuationDb = 40,
-        [ToolParameter(Order, Required = false)][Description(Order)] int order = 0,
-        [ToolParameter(Cutoff, Required = false)][Description(Cutoff)] double[]? cutoff = null) =>
-        ToolJson.Run(() =>
-        {
-            FirmwareDesign d = DesignSource.Resolve(Request(structure, scheme, designPath, sourceRate, targetRate, band, attenuationDb, cicStages, correctorTaps,
-                farrowOrder, m, l2, stages, sampleRate, sos, family, bandType, passEdges, stopEdges, rippleDb, iirAttenuationDb, order, cutoff, firTaps));
-            return new { design = d.Origin, blocks = DesignSource.Summary(d), result = BoardRunner.Run(d, name, BoardCatalog.Get(board), port, Math.Max(2, passes)) };
-        });
-
-    private const string Format = "Формат: json, csv, c (заголовок), python";
-    private const string FilePath = "Путь для записи (необязательно); текст возвращается в любом случае";
+    internal const string Format = "Формат: json, csv, c (заголовок), python";
+    internal const string FilePath = "Путь для записи (необязательно); текст возвращается в любом случае";
 
     [AgentTool("coefficients_export", "Выгрузить коэффициенты: для БИХ — звенья SOS, передаточная функция b/a, нули и полюсы и Q16 (b0 b1 b2 a1 a2); " +
         "для схемы передискретизации — таблицы Q16 звеньев. Форматы json, csv, заголовок C, Python. Схема задается как в firmware_estimate.")]
@@ -304,7 +255,7 @@ public sealed class FirmwareTools
         ToolJson.Run(() => CoefficientExport.Export(Request(structure, scheme, designPath, sourceRate, targetRate, band, attenuationDb, cicStages, correctorTaps,
             farrowOrder, 2, 31, null, sampleRate, sos, family, bandType, passEdges, stopEdges, rippleDb, iirAttenuationDb, order, cutoff, null), format, name, path));
 
-    private static DesignRequest Request(string? structure, string? scheme, string? designPath, int sourceRate, int targetRate, double band, double a,
+    internal static DesignRequest Request(string? structure, string? scheme, string? designPath, int sourceRate, int targetRate, double band, double a,
         int k, int o, int p, int m, int l2, ChainStage[]? stages, double sampleRate, double[][]? sos, string? family, string? bandType, double[]? pass,
         double[]? stop, double ripple, double atten, int order, double[]? cutoff, double[]? firTaps)
     {

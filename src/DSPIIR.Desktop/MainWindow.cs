@@ -22,6 +22,7 @@ public sealed partial class MainWindow : Window
     private readonly TextBox _log = Output(110);
     private readonly TabControl _tabs = new();
     private readonly List<MenuItem> _needProject = [];
+    private AssistantPanel _assistant = null!;
 
     // Фильтр проекта
     private readonly ChartViewControl[] _filterCharts = [Plots.Control(), Plots.Control(), Plots.Control(), Plots.Control()];
@@ -66,6 +67,9 @@ public sealed partial class MainWindow : Window
         root.Children.Add(menu);
         root.Children.Add(statusBar);
         root.Children.Add(log);
+        _assistant = new AssistantPanel(_mcp, ApplyAssistantSynthesis) { IsVisible = false };
+        DockPanel.SetDock(_assistant, Dock.Right);
+        root.Children.Add(_assistant);
         root.Children.Add(_tabs);
         Content = root;
 
@@ -73,6 +77,38 @@ public sealed partial class MainWindow : Window
         _mcp.Log += line => Dispatcher.UIThread.Post(() => _log.Text += line + Environment.NewLine);
         Opened += async (_, _) => await Connect();
         Closed += async (_, _) => await _mcp.DisposeAsync();
+    }
+
+    /// <summary>Панель ассистента справа: показать или скрыть.</summary>
+    public void ToggleAssistant()
+    {
+        _assistant.IsVisible = !_assistant.IsVisible;
+        if (_assistant.IsVisible)
+        {
+            _ = _assistant.RefreshModel();
+        }
+    }
+
+    /// <summary>Окно «Модель и провайдер» (для прогона без экрана).</summary>
+    public ProviderDialog CreateProviderDialog() => new(_mcp);
+
+    /// <summary>Вопрос ассистенту (для прогона без экрана).</summary>
+    public Task AskAssistant(string text) => _assistant.Send(text);
+
+    /// <summary>ТЗ, с которым ассистент синтезировал тракт, — на вкладку «Тракт ПЧД» и тот же синтез там.</summary>
+    private async Task ApplyAssistantSynthesis(JsonElement args)
+    {
+        _fs.Text = args.GetProperty("sourceRate").ToString();
+        _ft.Text = args.GetProperty("targetRate").ToString();
+        _band.Text = args.GetProperty("band").ToString();
+        _snr.Text = args.GetProperty("snrDb").ToString();
+        if (args.TryGetProperty("board", out JsonElement b))
+        {
+            _synBoard.SelectedItem = _synBoard.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string?)i.Tag == b.GetString()) ?? _synBoard.SelectedItem;
+        }
+
+        _tabs.SelectedIndex = 1;
+        await RunSynthesis();
     }
 
     /// <summary>Строка состояния сервера (для прогона без экрана).</summary>
@@ -161,6 +197,9 @@ public sealed partial class MainWindow : Window
 
         menu.Items.Add(Item("Тракт ПЧД", Item("Синтез и моделирование", () => { _tabs.SelectedIndex = 1; return Task.CompletedTask; })));
         menu.Items.Add(Item("Код для платы", Item("Генерация, сборка, запуск на плате", () => { _tabs.SelectedIndex = 2; return Task.CompletedTask; })));
+        menu.Items.Add(Item("Ассистент",
+            Item("Показать или скрыть панель", () => { ToggleAssistant(); return Task.CompletedTask; }),
+            Item("Модель и провайдер…", async () => { if (await new ProviderDialog(_mcp).ShowDialog<bool>(this)) { await _assistant.RefreshModel(); } })));
         menu.Items.Add(Item("Справка", Item("О программе", About)));
         return menu;
     }

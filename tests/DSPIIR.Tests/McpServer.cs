@@ -25,13 +25,18 @@ public sealed class McpServer : IAsyncLifetime
         }
     }
 
+    /// <summary>Файл настроек ассистента тестового сервера (настройки пользователя не трогаются).</summary>
+    public static string LlmSettingsPath { get; } = Path.Combine(Path.GetTempPath(), "dspiir-test", "llm-settings.json");
+
     public async Task InitializeAsync()
     {
+        Directory.CreateDirectory(Path.GetDirectoryName(LlmSettingsPath)!);
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
             Name = "dspiir",
             Command = "dotnet",
             Arguments = [ServerDll],
+            EnvironmentVariables = new Dictionary<string, string?> { ["DSPIIR_LLM_SETTINGS"] = LlmSettingsPath },
         });
         Client = await McpClient.CreateAsync(transport);
     }
@@ -48,6 +53,13 @@ public sealed class McpServer : IAsyncLifetime
     }
 
     public Task<(bool IsError, string Text)> Call(string tool, object args) => Call(Client, tool, args);
+
+    /// <summary>Полный ответ инструмента со всеми блоками (текст, изображения).</summary>
+    public async Task<CallToolResult> Raw(string tool, object args)
+    {
+        Dictionary<string, object?> map = JsonSerializer.Deserialize<Dictionary<string, object?>>(JsonSerializer.Serialize(args))!;
+        return await Client.CallToolAsync(tool, map);
+    }
 
     /// <summary>Вызов, который должен быть успешным; ответ разбирается как JSON.</summary>
     public async Task<JsonElement> Ok(string tool, object args)

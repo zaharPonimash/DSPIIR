@@ -4,7 +4,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Protocol;
+using DSPIIR.Mcp.Plots;
 using DSPIIR.Mcp.Tools;
+using ModelContextProtocol.Server;
 
 // DSPIIR: MCP-сервер синтеза, анализа и генерации кода фильтров.
 // Запуск: dspiir-mcp            — транспорт stdio (Claude Desktop, Claude Code);
@@ -15,8 +17,11 @@ const string Instructions =
     "Частоты во всех инструментах в герцах (44,1 кГц = 44100). Если инструмент вернул ошибку ТЗ, объясни ее пользователю " +
     "и спроси, как поступить, не меняя требования самостоятельно. dspiir_capabilities перечисляет, что готово.";
 
-object[] tools = [new InfoTools(), new ResamplingTools(), new SynthesisTools(), new IirTools(), new FirTools(), new AnalysisTools(), new FileTools(), new FirmwareTools()];
+object[] tools = [new InfoTools(), new ResamplingTools(), new SynthesisTools(), new IirTools(), new FirTools(), new AnalysisTools(), new FileTools(), new FirmwareTools(), new BoardTools(), new AssistantTools()];
 var serverInfo = new Implementation { Name = "dspiir", Version = "2.0.0" };
+
+// Инструменты AIF; к ответам инструментов анализа и моделирования добавляются графики PNG (блоки image MCP)
+McpServerTool[] mcpTools = [.. McpToolBridge.CreateMcpTools(tools).Select(t => ServerPlots.Tools.Contains(t.ProtocolTool.Name) ? new PlotTool(t) : t)];
 
 int http = Array.IndexOf(args, "--http");
 if (http >= 0)
@@ -27,7 +32,7 @@ if (http >= 0)
     web.Services
         .AddMcpServer(o => { o.ServerInfo = serverInfo; o.ServerInstructions = Instructions; })
         .WithHttpTransport()
-        .AddAIFrameworkTools(tools);
+        .WithTools(mcpTools);
     WebApplication app = web.Build();
     app.MapMcp("/mcp");
     app.Urls.Add(url);
@@ -42,5 +47,5 @@ builder.Logging.SetMinimumLevel(LogLevel.Warning);
 builder.Services
     .AddMcpServer(o => { o.ServerInfo = serverInfo; o.ServerInstructions = Instructions; })
     .WithStdioServerTransport()
-    .AddAIFrameworkTools(tools);
+    .WithTools(mcpTools);
 await builder.Build().RunAsync();

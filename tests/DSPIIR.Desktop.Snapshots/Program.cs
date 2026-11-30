@@ -89,6 +89,22 @@ await session.Dispatch(async () =>
     await Snap.Click(w, "Синтезировать тракт по ТЗ");
     Snap.Save(w, outDir, "06a-synthesis-384-44100-b4k-60db.png");
 
+    // Ассистент: окно провайдера и вопрос на естественном языке (случай 1 оценки агента диссертации), модель по настройкам
+    // DSPIIR_LLM_SETTINGS (в прогоне — локальная qwen3:8b в Ollama)
+    var pd2 = w.CreateProviderDialog();
+    pd2.Show();
+    await Snap.Until(() => pd2.Content is ScrollViewer, 30);
+    await Snap.Settle();
+    Snap.Save(pd2, outDir, "06b-provider-dialog.png");
+    pd2.Close();
+    w.ToggleAssistant();
+    await Snap.Settle();
+    await w.AskAssistant("Нужно перевести поток с АЦП 384 кГц на 44,1 кГц для передачи на компьютер. Полезная полоса до 4 кГц, шум не хуже -60 дБ. " +
+        "Плата Raspberry Pi Pico, прошивка на C через Pico SDK.");
+    await Snap.Settle();
+    Snap.Save(w, outDir, "06c-assistant-answer.png");
+    w.ToggleAssistant();
+
     // Код для платы: синтезированный тракт, Raspberry Pi Pico, C Pico SDK
     w.SelectTab(2);
     Dispatcher.UIThread.RunJobs();

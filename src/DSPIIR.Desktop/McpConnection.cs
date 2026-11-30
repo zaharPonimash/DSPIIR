@@ -72,7 +72,9 @@ public sealed class McpConnection : IAsyncDisposable
             return (true, "Нет подключения к серверу.");
         }
 
-        Log?.Invoke($"tools/call {tool} {JsonSerializer.Serialize(args)}");
+        // Ключ модели в журнал не пишется
+        var shown = args.ToDictionary(a => a.Key, a => a.Key.Contains("key", StringComparison.OrdinalIgnoreCase) && a.Key != "keyVariable" && a.Value is string { Length: > 0 } ? "•••" : a.Value);
+        Log?.Invoke($"tools/call {tool} {JsonSerializer.Serialize(shown)}");
         var watch = System.Diagnostics.Stopwatch.StartNew();
         CallToolResult r = await _client.CallToolAsync(tool, args);
         string text = string.Concat(r.Content.OfType<TextContentBlock>().Select(c => c.Text));

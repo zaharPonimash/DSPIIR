@@ -8,6 +8,10 @@
     <ProjectReference Include="..\DSPIIR.Core\DSPIIR.Core.csproj" />
     <ProjectReference Include="..\DSPIIR.Firmware\DSPIIR.Firmware.csproj" />
     <ProjectReference Include="$(AifSrc)AI.LLM\AI.LLM.csproj" />
+    <!-- Графики к ответам MCP рисуются на сервере без экрана (ChartView.ToBitmap, SkiaSharp). -->
+    <ProjectReference Include="$(AifSrc)AI.Charts\AI.Charts.csproj" />
+    <!-- Ключ модели хранится зашифрованным для текущего пользователя Windows (DPAPI), как в Sharpp. -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="9.0.0" />
   </ItemGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
