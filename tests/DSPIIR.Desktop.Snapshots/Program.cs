@@ -87,7 +87,7 @@ await session.Dispatch(async () =>
     w.GetLogicalDescendants().OfType<TextBox>().First(t => t.Text == "20000").Text = "4000";
     Dispatcher.UIThread.RunJobs();
     // Статусы сервера (notifications/progress) во время синтеза: кадр в середине моделирования
-    Button synth = w.GetLogicalDescendants().OfType<Button>().First(x => (x.Content as string)?.StartsWith("Синтезировать тракт по ТЗ", StringComparison.Ordinal) == true);
+    Button synth = w.GetLogicalDescendants().OfType<Button>().First(x => (x.Content as string)?.StartsWith("Сгенерировать оптимальный тракт", StringComparison.Ordinal) == true);
     synth.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     await Snap.Until(() => w.ServerStatus.Contains("Моделирование", StringComparison.Ordinal), 60);
     Snap.Save(w, outDir, "06a0-synthesis-status.png");
@@ -130,7 +130,7 @@ await session.Dispatch(async () =>
     }
 
     // Фильтр проекта в код C
-    Snap.Choose(w, "synth", "filter");
+    Snap.Choose(w, "tract", "filter");
     w.GetLogicalDescendants().OfType<TextBox>().First(t => t.Text == "syn384_441").Text = "lp600";
     Snap.Choose(w, "c_pico_sdk", "c_generic");
     await Snap.Click(w, "2. Сгенерировать код");

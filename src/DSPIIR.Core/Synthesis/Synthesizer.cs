@@ -44,7 +44,11 @@ public sealed record SynthesisStep(string Step, string Text);
 public sealed record SynthesisResult(SynthesisSpec Spec, string Result, int GridSize, IReadOnlyList<SynthesisRejection> Rejected,
     IReadOnlyList<SynthesisCandidate> Simulated, IReadOnlyList<SynthesisCandidate> Candidates, int Overloaded,
     IReadOnlyList<SynthesisCheck> Tried, SynthesisCandidate? Chosen, IReadOnlyList<Dictionary<string, object>>? Blocks,
-    SynthesisCandidate? BestOverloaded, IReadOnlyList<SynthesisStep> Protocol, string[] NotImplemented, double ElapsedMilliseconds);
+    SynthesisCandidate? BestOverloaded, IReadOnlyList<SynthesisStep> Protocol, string[] NotImplemented, double ElapsedMilliseconds,
+    SynthesisSpectra? Spectra = null);
+
+/// <summary>Спектры выбранного тракта на сигнале выбора (тоны в полосе B): вход и выход модели Q16, первые отсчеты выхода.</summary>
+public sealed record SynthesisSpectra(double[] Tones, Simulation.Spectrum Input, Simulation.Spectrum OutputQ16, double[] OutputHeadQ16);
 
 /// <summary>
 /// Синтез тракта ПЧД по ТЗ (методология диссертации, п. 2.5; перенос design.synthesize и srcsynth.run Python-версии):
@@ -400,6 +404,16 @@ public static class Synthesizer
              "(нужно в AIF, п. 2); все допустимые варианты моделируются, на выбор это не влияет",
              "проверка относительно идеального сигнала с поиском дробной задержки: в AIF поиск только по целым сдвигам (п. 3); " +
              "проверка ведется относительно стандартной схемы"],
-            watch.Elapsed.TotalMilliseconds);
+            watch.Elapsed.TotalMilliseconds, chosen == null ? null : Spectra(designs[chosen], sel, fs, ft));
+    }
+
+    /// <summary>Спектры выбранного тракта: 0,5 с сигнала выбора через модель Q16 (она же — код C).</summary>
+    private static SynthesisSpectra Spectra(FirmwareDesign d, ToneSignal sel, int fs, int ft)
+    {
+        double[] x = sel.Sample(fs, 0.5);
+        var xv = new Vector(x);
+        var y = new Vector([.. DesignModel.RunQ16(d, [.. x.Select(v => (int)Math.Truncate(v * 65536))]).Select(v => v / 65536.0)]);
+        return new SynthesisSpectra(sel.Tones, Simulation.SignalSimulation.Of(xv, fs, null),
+            Simulation.SignalSimulation.Of(y, ft, Simulation.SignalSimulation.MaxDb(xv)), [.. y.Take(64)]);
     }
 }

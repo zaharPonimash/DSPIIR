@@ -9,7 +9,7 @@ using Vector = AI.DataStructs.Algebraic.Vector;
 namespace DSPIIR.Core.Simulation;
 
 /// <summary>Описание входного сигнала моделирования.</summary>
-/// <param name="Signal">wide (Ш), narrow (У), noise (только шум) или null при заданных Tones / WavPath.</param>
+/// <param name="Signal">band (пять тонов в полосе B системы передискретизации), wide (Ш), narrow (У), noise (только шум) или null при заданных Tones / WavPath.</param>
 /// <param name="Tones">Свои тоны, Гц.</param>
 /// <param name="Phases">Фазы своих тонов, рад.</param>
 /// <param name="Amplitude">Амплитуда каждого тона.</param>
@@ -44,7 +44,7 @@ public static class SignalSimulation
 
         var watch = System.Diagnostics.Stopwatch.StartNew();
         double inRate = filter?.SampleRate ?? resampler!.SourceRate;
-        (double[] x, string name) = Input(signal, inRate);
+        (double[] x, string name) = Input(signal, inRate, resampler?.Band);
 
         IMultirateBlock d, q;
         string system;
@@ -75,17 +75,18 @@ public static class SignalSimulation
             SignalFactory.WriteWav(written, yq, (int)Math.Round(outRate));
         }
 
-        Spectrum sx = Spec(xv, inRate, null);
-        double reference = sx.LevelDb.Length == 0 ? 0 : RawMaxDb(xv);
+        Spectrum sx = Of(xv, inRate, null);
+        double reference = sx.LevelDb.Length == 0 ? 0 : MaxDb(xv);
         watch.Stop();
         return new SimulationResult(system, name, inRate, outRate, x.Length, yd.Count,
             ResamplerAnalysis.Finite(ResamplingMetrics.QuantizationSnr(yq, yd)), ResamplingMetrics.QuantizationNoiseVariance(yq, yd),
             yq.Count == 0 ? 0 : yq.Max(Math.Abs), [.. yd.Take(64)], [.. yq.Take(64)],
-            sx, Spec(yd, outRate, reference), Spec(yq, outRate, reference), written, watch.Elapsed.TotalMilliseconds);
+            sx, Of(yd, outRate, reference), Of(yq, outRate, reference), written, watch.Elapsed.TotalMilliseconds);
     }
 
-    private static (double[] X, string Name) Input(SignalSpec s, double rate)
+    private static (double[] X, string Name) Input(SignalSpec s, double rate, double? band)
     {
+
         if (!string.IsNullOrWhiteSpace(s.WavPath))
         {
             (double[] w, int wr) = SignalFactory.ReadWav(s.WavPath, s.Duration);
@@ -99,7 +100,7 @@ public static class SignalSimulation
 
         ToneSignal tones = (s.Signal ?? string.Empty).Trim().ToLowerInvariant() is "noise" or "шум" && s.Tones is not { Length: > 0 }
             ? new ToneSignal("шум", [], [], 0)
-            : TestSignals.Resolve(s.Signal, s.Tones, s.Phases, s.Amplitude);
+            : TestSignals.Resolve(s.Signal, s.Tones, s.Phases, s.Amplitude, band ?? 0);
         if (tones.Tones.Length == 0 && !(s.NoiseRms > 0))
         {
             throw new SpecificationException("Для сигнала noise задайте СКО шума noiseRms больше нуля.");
@@ -129,14 +130,16 @@ public static class SignalSimulation
         return w;
     }
 
-    private static double RawMaxDb(Vector x)
+    /// <summary>Наибольший уровень спектра, дБ (опора для спектров выхода).</summary>
+    public static double MaxDb(Vector x)
     {
         int w = Window(x.Count);
         Vector psd = Welch.WelchRun(x, w, 0.5, WindowForFFT.HannWindow(w));
         return 10 * Math.Log10(psd.Take(w / 2 + 1).Max() + 1e-300);
     }
 
-    private static Spectrum Spec(Vector x, double rate, double? referenceDb)
+    /// <summary>Спектр по Уэлчу; referenceDb — опорный уровень (null — максимум этого спектра).</summary>
+    public static Spectrum Of(Vector x, double rate, double? referenceDb)
     {
         if (x.Count < 16)
         {

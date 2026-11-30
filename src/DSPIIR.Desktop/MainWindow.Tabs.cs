@@ -13,7 +13,7 @@ public sealed partial class MainWindow
     private readonly TextBox _fs = Field("384000"), _ft = Field("44100"), _band = Field("20000");
     private readonly ComboBox _scheme = Choice(("cic_corrector_farrow", "ИГФ + корректор + Фэрроу"), ("polyphase", "Полифазный КИХ P/Q (стандартная)"));
     private readonly TextBox _k = Field("4"), _o = Field("31"), _p = Field("3"), _dur = Field("1");
-    private readonly ComboBox _signal = Choice(("wide", "Широкополосный (Ш), 5 тонов"), ("narrow", "Узкополосный (У), 5 тонов"));
+    private readonly ComboBox _signal = Choice(("band", "Пять тонов в полосе B"), ("wide", "Широкополосный (Ш), до 19,5 кГц"), ("narrow", "Узкополосный (У), до 3,9 кГц"));
     private readonly TextBox _resOut = Output();
     private readonly SchemeView _resScheme = new();
     private readonly ChartViewControl[] _resCharts = [Plots.Control(), Plots.Control(), Plots.Control(), Plots.Control()];
@@ -22,9 +22,15 @@ public sealed partial class MainWindow
         ("esp32s3", "ESP32-S3"), ("atmega328p", "Arduino Uno (ATmega328P)"));
     private JsonElement? _synth;
 
+    /// <summary>Какой тракт сейчас показан на вкладке «Тракт ПЧД»: synth (синтезированный) или resampler (ручная схема); null — тракта еще нет.</summary>
+    private string? _tractSource;
+
     // Код для платы
-    private readonly ComboBox _what = Choice(("synth", "Синтезированный тракт ПЧД (вкладка «Тракт ПЧД»)"), ("resampler", "Тракт ПЧД, заданный вручную"),
-        ("filter", "Фильтр проекта с вкладки «Фильтр»"));
+    private readonly ComboBox _what = Choice(("tract", "Тракт с вкладки «Тракт ПЧД»"), ("filter", "Фильтр проекта с вкладки «Фильтр»"));
+
+    /// <summary>Что переводится в код: фильтр проекта либо тракт, показанный на вкладке «Тракт ПЧД» (синтезированный или ручной).</summary>
+    private string What() => Text(_what) == "filter" ? "filter" : _tractSource ?? "synth";
+
     private readonly ComboBox _board = Choice(("rp2040", "Raspberry Pi Pico (RP2040)"), ("esp32", "ESP32"), ("esp32s3", "ESP32-S3"),
         ("stm32f4", "STM32F4 (Cortex-M4F)"), ("atmega328p", "Arduino Uno (ATmega328P)"));
     private readonly ComboBox _lang = Choice(("c_pico_sdk", "C, Pico SDK (CMake)"), ("c_arduino", "C, Arduino (скетч .ino)"), ("c_esp_idf", "C, ESP-IDF"),
@@ -51,7 +57,7 @@ public sealed partial class MainWindow
             ("Допустимая загрузка", _maxLoad, "Доля производительности ядра, которую может занять тракт (0,8 — 80 %)."));
         tz.Children.Insert(0, Look.Title("Синтез тракта по ТЗ"));
         tz.Children.Insert(1, Look.Hint("Программа сама подберет структуру и параметры тракта под требования и плату (методология п. 2.5)."));
-        tz.Children.Add(Look.Primary(Button("Синтезировать тракт по ТЗ", RunSynthesis,
+        tz.Children.Add(Look.Primary(Button("Сгенерировать оптимальный тракт", RunSynthesis,
             "Перебор структур и параметров, отсев по правилам 1 и 2, моделирование в Q16, отсев по памяти и загрузке, проверка лучших; " +
             "выбирается самый дешевый на плате вариант, выполняющий ТЗ.")));
 
@@ -60,7 +66,7 @@ public sealed partial class MainWindow
             ("K, каскадов ИГФ", _k, "Порядок интегрально-гребенчатого фильтра (только для схемы с ИГФ)."),
             ("O, коэффициентов корректора", _o, "Длина КИХ-корректора спада АЧХ ИГФ, нечетное."),
             ("p, степень Фэрроу", _p, "Степень полинома Лагранжа в фильтре Фэрроу: 1, 3 или 5."),
-            ("Тестовый сигнал", _signal, "Сигнал для моделирования: тоны в полосе B, как в главе 2 диссертации."),
+            ("Тестовый сигнал", _signal, "Тоны в полосе B показывают сам тракт. Тоны вне полосы (Ш при B = 4 кГц) дают в спектре выхода зеркальные составляющие."),
             ("Длительность, с", _dur, "Длина тестового сигнала."));
         form.Children.Add(Look.Section("Действия"));
         form.Children.Add(Button("Построить схему", async () => await RunResampler("resampler_design"),
@@ -130,6 +136,11 @@ public sealed partial class MainWindow
         }
 
         _synth = e;
+        if (e.GetProperty("chosen").ValueKind == JsonValueKind.Object)
+        {
+            _tractSource = "synth";
+        }
+
         string tzLine = $"ТЗ: F_S = {SchemeView.Hz(Num(_fs))}, F_T = {SchemeView.Hz(Num(_ft))}, B = {SchemeView.Hz(Num(_band))}, ОСШ ≥ {_snr.Text} дБ, плата {Text(_synBoard)}";
         if (e.GetProperty("chosen").ValueKind == JsonValueKind.Object)
         {
@@ -173,6 +184,31 @@ public sealed partial class MainWindow
         }
 
         Plots.Scatter(_resCharts[0], "Варианты: ОСШ и затраты", cycles ? "такты, млн/с" : "умножений, млн/с", "ОСШ, дБ", [.. series]);
+
+        // Спектры выбранного тракта на тонах в полосе B (модель Q16 — она же код C)
+        if (e.TryGetProperty("spectra", out JsonElement sp) && sp.ValueKind == JsonValueKind.Object)
+        {
+            JsonElement spec = e.GetProperty("spec");
+            double band = spec.GetProperty("band").GetDouble(), ft = spec.GetProperty("targetRate").GetDouble();
+            DrawSpectrum(_resCharts[1], "Спектр входа (тоны в полосе B)", "вход", sp.GetProperty("input"), Plots.Blue, band, ft);
+            DrawSpectrum(_resCharts[2], "Спектр выхода оптимального тракта, Q16", "Q16", sp.GetProperty("outputQ16"), Plots.Red, band, ft);
+            double[] h = Plots.D(sp.GetProperty("outputHeadQ16"));
+            Plots.Lines(_resCharts[3], "Первые отсчеты выхода", "отсчет", "", ("Q16", [.. Enumerable.Range(0, h.Length).Select(i => (double)i)], h, Plots.Red));
+        }
+    }
+
+    /// <summary>
+    /// Спектр: частота в кГц до maxHz, уровень в дБ относительно входа не ниже −140 дБ (ниже — шум вычислений, он только растягивает шкалу),
+    /// граница полосы B — вертикальной линией.
+    /// </summary>
+    private static void DrawSpectrum(ChartViewControl chart, string title, string name, JsonElement spectrum, SkiaSharp.SKColor color, double band, double maxHz)
+    {
+        const double Floor = -140;
+        double[] f = Plots.D(spectrum.GetProperty("frequencies")), db = Plots.D(spectrum.GetProperty("levelDb"));
+        int n = f.TakeWhile(v => v <= maxHz).Count();
+        Plots.Lines(chart, title, "f, кГц", "дБ отн. входа",
+            (name, [.. f.Take(n).Select(v => v / 1000)], [.. db.Take(n).Select(v => Math.Max(v, Floor))], color),
+            ($"полоса B = {SchemeView.Hz(band)}", [band / 1000, band / 1000], [Floor, 0], Plots.Orange));
     }
 
     /// <summary>Схема в карточке; если звенья не помещаются по ширине — горизонтальная прокрутка.</summary>
@@ -204,6 +240,7 @@ public sealed partial class MainWindow
         JsonElement? r = await Show(_resOut, tool, args, FormatResampler);
         if (r is JsonElement e)
         {
+            _tractSource = "resampler";
             JsonElement sys = e.TryGetProperty("system", out JsonElement s) ? s : e;
             _resScheme.Show(SchemeView.FromJson(sys.GetProperty("blocks")), ResamplerSpecLine());
         }
@@ -211,21 +248,21 @@ public sealed partial class MainWindow
 
     private async Task RunResamplerSpectra()
     {
-        var args = new Dictionary<string, object?>
-        {
-            ["scheme"] = Text(_scheme), ["sourceRate"] = Int(_fs), ["targetRate"] = Int(_ft), ["band"] = Num(_band),
-            ["signal"] = Text(_signal), ["duration"] = Num(_dur),
-        };
+        Dictionary<string, object?> args = ResamplerArgs();
+        args["signal"] = Text(_signal);
+        args["duration"] = Num(_dur);
         JsonElement? r = await Show(_resOut, "signal_simulate", args, FormatSimulation);
         if (r is not JsonElement e)
         {
             return;
         }
 
+        _tractSource = "resampler";
+        double band = Num(_band), ft = Num(_ft);
         JsonElement si = e.GetProperty("inputSpectrum"), so = e.GetProperty("outputSpectrum"), sq = e.GetProperty("outputSpectrumQ16");
-        Plots.Lines(_resCharts[0], "Спектр входа", "f, Гц", "дБ", ("вход", Plots.D(si.GetProperty("frequencies")), Plots.D(si.GetProperty("levelDb")), Plots.Blue));
-        Plots.Lines(_resCharts[1], "Спектр выхода, double", "f, Гц", "дБ", ("double", Plots.D(so.GetProperty("frequencies")), Plots.D(so.GetProperty("levelDb")), Plots.Green));
-        Plots.Lines(_resCharts[2], "Спектр выхода, Q16", "f, Гц", "дБ", ("Q16", Plots.D(sq.GetProperty("frequencies")), Plots.D(sq.GetProperty("levelDb")), Plots.Red));
+        DrawSpectrum(_resCharts[0], "Спектр входа", "вход", si, Plots.Blue, band, ft);
+        DrawSpectrum(_resCharts[1], "Спектр выхода, double", "double", so, Plots.Green, band, ft);
+        DrawSpectrum(_resCharts[2], "Спектр выхода, Q16", "Q16", sq, Plots.Red, band, ft);
         double[] h = Plots.D(e.GetProperty("outputHead")), hq = Plots.D(e.GetProperty("outputHeadQ16"));
         double[] n = [.. Enumerable.Range(0, h.Length).Select(i => (double)i)];
         Plots.Lines(_resCharts[3], "Первые отсчеты выхода", "отсчет", "", ("double", n, h, Plots.Green), ("Q16", n, hq, Plots.Red));
@@ -238,13 +275,15 @@ public sealed partial class MainWindow
     private Control FirmwareTab()
     {
         var form = Form(
-            ("Что переводить в код", _what, "Схема берется с другой вкладки как есть: тракт передискретизации или рассчитанный фильтр."),
+            ("Что переводить в код", _what, "Тракт берется тот, что сейчас показан на вкладке «Тракт ПЧД» (оптимальный или ручной); если его еще нет, оптимальный генерируется по ТЗ этой вкладки."),
             ("Плата", _board, "Микроконтроллер, под который оценивается нагрузка и собирается программа."),
             ("Язык и среда", _lang, "В каком виде получить программу. Pico SDK и Arduino собираются здесь же кнопкой «Собрать»."),
             ("Имя кода", _modName, "Латиница, цифры и «_». Из него получатся файлы <имя>.c и <имя>.h и функции <имя>_init(), <имя>_process()."),
             ("COM-порт платы", _port, "Нужен только для «Запустить на плате»; порт должен быть разрешен в settings.json."));
         form.Children.Insert(0, Look.Title("Код для платы"));
         form.Children.Insert(1, Look.Hint("Схема с другой вкладки переводится в программу для микроконтроллера, собирается и проверяется."));
+        form.Children.Add(Look.Primary(Button("Оптимальный тракт и код одной кнопкой", OptimalTractAndCode,
+            "Синтезировать оптимальный тракт по ТЗ вкладки «Тракт ПЧД» и сразу сгенерировать для него код.")));
         form.Children.Add(Look.Section("Действия по порядку"));
         form.Children.Add(Button("1. Оценить на плате", async () => await RunFirmware("firmware_estimate"),
             "Без генерации: сколько тактов и памяти займет схема и успевает ли плата в реальном времени."));
@@ -282,11 +321,12 @@ public sealed partial class MainWindow
     /// <summary>Схема для кода: тракт с вкладки «Тракт ПЧД» или звенья фильтра проекта.</summary>
     private Dictionary<string, object?>? DesignArgs()
     {
-        if (Text(_what) == "synth")
+        if (What() == "synth")
         {
             if (_synth is not JsonElement s || s.GetProperty("chosen").ValueKind != JsonValueKind.Object)
             {
-                _fwSpec.Message("Нет синтезированного тракта: на вкладке «Тракт ПЧД» нажмите «Синтезировать тракт по ТЗ» (или выберите тракт, заданный вручную).", true);
+                string why = _synth is JsonElement sy0 ? sy0.GetProperty("result").GetString() ?? string.Empty : "синтез не выполнен";
+                _fwSpec.Message($"Оптимальный тракт по ТЗ вкладки «Тракт ПЧД» не получен: {why}. Измените ТЗ (полосу, ОСШ, плату) или задайте схему вручную кнопкой «Построить схему».", true);
                 return null;
             }
 
@@ -305,7 +345,7 @@ public sealed partial class MainWindow
             return a;
         }
 
-        if (Text(_what) == "resampler")
+        if (What() == "resampler")
         {
             return ResamplerArgs();
         }
@@ -322,16 +362,34 @@ public sealed partial class MainWindow
             : new Dictionary<string, object?> { ["sampleRate"] = (double)_project.Fd, ["sos"] = f.GetProperty("sos") };
     }
 
-    private string SpecLine() => Text(_what) == "synth" && _synth is JsonElement sy && sy.GetProperty("chosen").ValueKind == JsonValueKind.Object
+    private string SpecLine() => What() == "synth" && _synth is JsonElement sy && sy.GetProperty("chosen").ValueKind == JsonValueKind.Object
         ? $"Синтезированный тракт: {sy.GetProperty("chosen").GetProperty("structure").GetString()}, ТЗ ОСШ ≥ {sy.GetProperty("spec").GetProperty("snrDb").GetDouble()} дБ"
-        : Text(_what) != "filter"
+        : What() != "filter"
         ? ResamplerSpecLine()
         : _spec is FilterSpec s
             ? $"ТЗ: {_filterTitle}, Fd = {_project?.Fd} Гц, пропускание {Ui.Join(s.PassEdges)} Гц, задерживание {Ui.Join(s.StopEdges)} Гц, {s.RippleDb} дБ / {s.AttenuationDb} дБ"
             : $"Фильтр проекта: {_filterTitle}";
 
+    /// <summary>Синтез оптимального тракта по ТЗ вкладки «Тракт ПЧД» и код для него.</summary>
+    private async Task OptimalTractAndCode()
+    {
+        _what.SelectedIndex = 0;
+        _fwSpec.Message("Синтез оптимального тракта: перебор вариантов и моделирование...");
+        _fwTabs.SelectedIndex = 0;
+        await RunSynthesis();
+        _tractSource = "synth";
+        await RunFirmware("firmware_generate");
+    }
+
     private async Task RunFirmware(string tool)
     {
+        // Тракта еще нет ни синтезированного, ни ручного — генерируется оптимальный
+        if (Text(_what) != "filter" && _tractSource == null)
+        {
+            _fwSpec.Message("Тракта еще нет: синтез оптимального тракта по ТЗ вкладки «Тракт ПЧД»...");
+            await RunSynthesis();
+        }
+
         if (DesignArgs() is not { } args)
         {
             return;
@@ -359,8 +417,8 @@ public sealed partial class MainWindow
 
         if (tool == "firmware_verify_host")
         {
-            args["duration"] = Text(_what) != "filter" ? 0.05 : 2.0;
-            if (Text(_what) == "filter" && _project != null)
+            args["duration"] = What() != "filter" ? 0.05 : 2.0;
+            if (What() == "filter" && _project != null)
             {
                 args["tones"] = new[] { _project.Fd * 0.02, _project.Fd * 0.07, _project.Fd * 0.25 };
             }
@@ -426,7 +484,7 @@ public sealed partial class MainWindow
     {
         var spec = new List<(string, IEnumerable<(string, string)>)>();
         var tz = new List<(string, string)>();
-        if (Text(_what) == "synth" && _synth is JsonElement sy && sy.GetProperty("chosen").ValueKind == JsonValueKind.Object)
+        if (What() == "synth" && _synth is JsonElement sy && sy.GetProperty("chosen").ValueKind == JsonValueKind.Object)
         {
             JsonElement sp = sy.GetProperty("spec"), ch = sy.GetProperty("chosen");
             tz.Add(("Исходная частота F_S", SchemeView.Hz(sp.GetProperty("sourceRate").GetInt32())));
@@ -436,7 +494,7 @@ public sealed partial class MainWindow
             tz.Add(("Синтез", $"выбрана {ch.GetProperty("structure").GetString()} ({string.Join(", ", ch.GetProperty("parameters").EnumerateObject().Select(p => $"{p.Name} = {p.Value}"))}), " +
                 $"ОСШ модели {F(ch.GetProperty("snrDb").GetDouble(), "0.0")} дБ; плата синтеза {sp.GetProperty("board").GetString()}"));
         }
-        else if (Text(_what) != "filter")
+        else if (What() != "filter")
         {
             tz.Add(("Исходная частота F_S", SchemeView.Hz(Num(_fs))));
             tz.Add(("Целевая частота F_T", SchemeView.Hz(Num(_ft))));

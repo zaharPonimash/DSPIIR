@@ -57,6 +57,25 @@ public static class TestSignals
     public static ToneSignal Narrow { get; } = new("У", [300, 700, 1500, 2600, 3900], ExperimentPhases, 0.18);
 
     /// <summary>
+    /// Сигнал для тракта с полосой band: «band»/«полоса» — пять тонов в полосе B (тоны выбора методологии, п. 2.5), остальное — как обычно.
+    /// Тоны вне полосы тракт подавляет не полностью, и они дают на выходе зеркальные составляющие; о тракте судят по тонам в полосе.
+    /// </summary>
+    public static ToneSignal Resolve(string? name, double[]? tones, double[]? phases, double? amplitude, double band)
+    {
+        if (tones is { Length: > 0 } || (name ?? string.Empty).Trim().ToLowerInvariant() is not ("band" or "полоса"))
+        {
+            return Resolve(name, tones, phases, amplitude);
+        }
+
+        if (!(band > 0))
+        {
+            throw new SpecificationException("Сигнал band (тоны в полосе B) требует полосу band больше нуля.");
+        }
+
+        return new ToneSignal("в полосе B", Synthesis.Synthesizer.SelectionTones((int)Math.Round(band)), ExperimentPhases, amplitude ?? 0.18);
+    }
+
+    /// <summary>
     /// Сигнал по описанию: «wide»/«Ш», «narrow»/«У» или свои тоны (фазы по умолчанию нулевые).
     /// </summary>
     public static ToneSignal Resolve(string? name, double[]? tones, double[]? phases, double? amplitude)

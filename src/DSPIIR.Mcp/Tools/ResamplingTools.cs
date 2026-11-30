@@ -72,7 +72,7 @@ public sealed class ResamplingTools
         [ToolParameter(Stages, Required = false)][Description(Stages)] ChainStage[]? stages = null) =>
         ToolJson.Run(() => ResamplerAnalysis.Evaluate(
             new ResamplerSpec(scheme, sourceRate, targetRate, band, attenuationDb, cicStages, correctorTaps, correctorBeta, farrowOrder, stages),
-            TestSignals.Resolve(signal, tones, phases, amplitude), duration, q16Rules));
+            TestSignals.Resolve(signal, tones, phases, amplitude, band), duration, q16Rules));
 
     private const string Fs = "Частота дискретизации, Гц; по умолчанию 48000";
     private const string C = "Скорость распространения, м/с; по умолчанию 343 (звук в воздухе)";

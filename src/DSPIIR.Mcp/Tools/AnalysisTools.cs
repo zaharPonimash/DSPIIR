@@ -133,13 +133,17 @@ public sealed class AnalysisTools
         [ToolParameter(Src, Required = false)][Description(Src)] int sourceRate = 0,
         [ToolParameter(Dst, Required = false)][Description(Dst)] int targetRate = 0,
         [ToolParameter(RsBand, Required = false)][Description(RsBand)] double band = 0,
-        [ToolParameter(Stages, Required = false)][Description(Stages)] ChainStage[]? stages = null) =>
+        [ToolParameter(Stages, Required = false)][Description(Stages)] ChainStage[]? stages = null,
+        [ToolParameter("K, каскадов ИГФ (scheme = cic_corrector_farrow)", Required = false)][Description("K, каскадов ИГФ (scheme = cic_corrector_farrow)")] int cicStages = 4,
+        [ToolParameter("O, длина корректора (scheme = cic_corrector_farrow)", Required = false)][Description("O, длина корректора (scheme = cic_corrector_farrow)")] int correctorTaps = 31,
+        [ToolParameter("p, степень Фэрроу: 1, 3 или 5 (scheme = cic_corrector_farrow)", Required = false)][Description("p, степень Фэрроу: 1, 3 или 5 (scheme = cic_corrector_farrow)")] int farrowOrder = 3) =>
         ToolJson.Run(() =>
         {
             var sig = new SignalSpec(signal, tones, phases, amplitude, noiseRms, seed, wavPath, duration);
             if (!string.IsNullOrWhiteSpace(scheme))
             {
-                return SignalSimulation.Run(sig, null, new ResamplerSpec(scheme, sourceRate, targetRate, band, Stages: stages), q16Rules, outputWav);
+                return SignalSimulation.Run(sig, null, new ResamplerSpec(scheme, sourceRate, targetRate, band, CicStages: cicStages, CorrectorTaps: correctorTaps,
+                    FarrowOrder: farrowOrder, Stages: stages), q16Rules, outputWav);
             }
 
             return SignalSimulation.Run(sig,
