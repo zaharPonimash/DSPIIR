@@ -83,6 +83,36 @@ public sealed class FirmwareTools
             return new { design = d.Origin, blocks = DesignSource.Summary(d), estimate = DesignModel.Estimate(d, BoardCatalog.Get(board)) };
         });
 
+    private const string BlockNumber = "Номер звена тракта от входа, с единицы";
+    private const string BlockPoints = "Число точек частотной характеристики (16–4096); по умолчанию 512";
+
+    [AgentTool("tract_block", "Данные одного звена тракта: параметры, частоты на входе и выходе, АЧХ и развернутая ФЧХ, коэффициенты. " +
+        "Для полифазного КИХ — разбиение на фазы (phases[r][j] = h[r + j·P]) и положения ключа по выходным отсчетам за период (номер фазы, " +
+        "номер входного отсчета, число принятых входных отсчетов); АЧХ — фильтра-прототипа на частоте P·F. Для фильтра Фэрроу — матрица " +
+        "структуры, узлы, шаг и АЧХ, измеренная прогоном синусоид через звено (и АЧХ с ФЧХ ядра по модели линий). Тракт задается как в " +
+        "firmware_estimate: structure, scheme, designPath или фильтр.")]
+    public string Block(
+        [ToolParameter(BlockNumber)][Description(BlockNumber)] int block,
+        [ToolParameter(Structure, Required = false)][Description(Structure)] string? structure = null,
+        [ToolParameter(Scheme, Required = false)][Description(Scheme)] string? scheme = null,
+        [ToolParameter(DesignPath, Required = false)][Description(DesignPath)] string? designPath = null,
+        [ToolParameter(Src, Required = false)][Description(Src)] int sourceRate = 0,
+        [ToolParameter(Dst, Required = false)][Description(Dst)] int targetRate = 0,
+        [ToolParameter(Band, Required = false)][Description(Band)] double band = 0,
+        [ToolParameter(A, Required = false)][Description(A)] double attenuationDb = 80,
+        [ToolParameter(K, Required = false)][Description(K)] int cicStages = 4,
+        [ToolParameter(O, Required = false)][Description(O)] int correctorTaps = 31,
+        [ToolParameter(P, Required = false)][Description(P)] int farrowOrder = 3,
+        [ToolParameter(M, Required = false)][Description(M)] int m = 2,
+        [ToolParameter(L2, Required = false)][Description(L2)] int l2 = 31,
+        [ToolParameter(Stages, Required = false)][Description(Stages)] ChainStage[]? stages = null,
+        [ToolParameter(Fs, Required = false)][Description(Fs)] double sampleRate = 0,
+        [ToolParameter(Sos, Required = false)][Description(Sos)] double[][]? sos = null,
+        [ToolParameter(FirTaps, Required = false)][Description(FirTaps)] double[]? firTaps = null,
+        [ToolParameter(BlockPoints, Required = false)][Description(BlockPoints)] int points = 512) =>
+        ToolJson.Run(() => BlockAnalysis.Describe(DesignSource.Resolve(Request(structure, scheme, designPath, sourceRate, targetRate, band, attenuationDb,
+            cicStages, correctorTaps, farrowOrder, m, l2, stages, sampleRate, sos, null, null, null, null, 1, 40, 0, null, firTaps)), block, points));
+
     [AgentTool("firmware_generate", "Сгенерировать программу для платы: ядро на C в Q16 (64-битные накопители, без переполнения листинга Г.3) " +
         "и вариант с плавающей запятой для сравнения, таблицы коэффициентов, инициализацию и программу замера тактов; для БИХ — звенья Q16 " +
         "(прямая форма I); для MicroPython — модуль и описание схемы. Для схем передискретизации файлы совпадают с Python-версией srcsynth " +

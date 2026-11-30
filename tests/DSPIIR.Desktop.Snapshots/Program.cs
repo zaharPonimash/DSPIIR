@@ -83,6 +83,11 @@ await session.Dispatch(async () =>
     await Snap.Click(w, "Спектры входа и выхода");
     Snap.Save(w, outDir, "06-resampler-scheme-spectra.png");
 
+    // Нажатие на звено схемы: окна характеристик ИГФ, корректора и фильтра Фэрроу
+    await Snap.Block(w, 1, outDir, "06d-block-cic.png");
+    await Snap.Block(w, 2, outDir, "06e-block-corrector-fir.png");
+    await Snap.Block(w, 3, outDir, "06f-block-farrow.png");
+
     // Синтез по ТЗ 1 диссертации: 384 в 44,1 кГц, B = 4 кГц, ОСШ 60 дБ, RP2040
     w.GetLogicalDescendants().OfType<TextBox>().First(t => t.Text == "20000").Text = "4000";
     Dispatcher.UIThread.RunJobs();
@@ -95,6 +100,9 @@ await session.Dispatch(async () =>
     await Snap.Until(() => synth.IsEnabled);
     await Snap.Settle();
     Snap.Save(w, outDir, "06a-synthesis-384-44100-b4k-60db.png");
+
+    // Нажатие на полифазное звено синтезированного тракта: фазы и положения ключа
+    await Snap.Block(w, w.TractScheme.BlockCount, outDir, "06g-block-polyphase.png");
 
     // Ассистент: окно провайдера и вопрос на естественном языке (случай 1 оценки агента диссертации), модель по настройкам
     // DSPIIR_LLM_SETTINGS (в прогоне — локальная qwen3:8b в Ollama)
@@ -201,6 +209,19 @@ internal static class Snap
         await Until(() => b.IsEnabled);
         await Settle();
         Console.WriteLine($"--- {caption}");
+    }
+
+    /// <summary>Нажать звено схемы тракта, дождаться ответа сервера, снять окно звена и закрыть его.</summary>
+    public static async Task Block(MainWindow w, int block, string dir, string name)
+    {
+        w.TractScheme.Click(block);
+        Dispatcher.UIThread.RunJobs();
+        BlockWindow b = w.BlockWindows[^1];
+        await Until(() => b.Loaded, 60);
+        await Settle();
+        Save(b, dir, name);
+        b.Close();
+        Console.WriteLine($"--- звено {block}");
     }
 
     public static void Save(Window w, string dir, string name)

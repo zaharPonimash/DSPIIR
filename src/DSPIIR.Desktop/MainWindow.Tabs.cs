@@ -109,6 +109,7 @@ public sealed partial class MainWindow
         var right = new Grid { RowDefinitions = new RowDefinitions("180,190,*"), Margin = new Thickness(0, 4, 0, 0) };
         Grid.SetRow(outCard, 1);
         Grid.SetRow(plots, 2);
+        _resScheme.BlockClicked += i => OpenBlock(i, ShownTractArgs(), "тракт ПЧД");
         right.Children.Add(Framed(_resScheme));
         right.Children.Add(outCard);
         right.Children.Add(plots);
@@ -308,6 +309,7 @@ public sealed partial class MainWindow
         Border tabsCard = Look.Card(_fwTabs, 8);
         var right = new Grid { RowDefinitions = new RowDefinitions("170,*"), Margin = new Thickness(0, 4, 0, 0) };
         Grid.SetRow(tabsCard, 1);
+        _fwScheme.BlockClicked += i => OpenBlock(i, DesignArgs(), "схема для платы");
         right.Children.Add(Framed(_fwScheme));
         right.Children.Add(tabsCard);
 
@@ -316,6 +318,47 @@ public sealed partial class MainWindow
         grid.Children.Add(new ScrollViewer { Content = Look.Card(form, 16), Margin = new Thickness(0, 4, 0, 0) });
         grid.Children.Add(right);
         return grid;
+    }
+
+    /// <summary>Окна звеньев, открытые нажатием на схему (последнее — в конце).</summary>
+    public List<BlockWindow> BlockWindows { get; } = [];
+
+    /// <summary>Схема на вкладке «Тракт ПЧД» (для снимков окна).</summary>
+    public SchemeView TractScheme => _resScheme;
+
+    /// <summary>Нажатие на звено схемы: окно с характеристиками звена (инструмент tract_block).</summary>
+    private void OpenBlock(int block, Dictionary<string, object?>? tract, string what)
+    {
+        if (tract == null)
+        {
+            return;
+        }
+
+        var w = new BlockWindow(_mcp, tract, block, $"Звено {block} — {what}");
+        BlockWindows.Add(w);
+        w.Closed += (_, _) => BlockWindows.Remove(w);
+        w.Show(this);
+    }
+
+    /// <summary>Тракт, показанный на схеме вкладки «Тракт ПЧД»: синтезированный или заданный вручную.</summary>
+    private Dictionary<string, object?>? ShownTractArgs() =>
+        _tractSource == "synth" && _synth is JsonElement s && s.GetProperty("chosen").ValueKind == JsonValueKind.Object ? SynthArgs(s) : ResamplerArgs();
+
+    private static Dictionary<string, object?> SynthArgs(JsonElement s)
+    {
+        JsonElement c = s.GetProperty("chosen"), spec = s.GetProperty("spec");
+        var a = new Dictionary<string, object?>
+        {
+            ["structure"] = c.GetProperty("structure").GetString(), ["sourceRate"] = spec.GetProperty("sourceRate").GetInt32(),
+            ["targetRate"] = spec.GetProperty("targetRate").GetInt32(), ["band"] = (double)spec.GetProperty("band").GetInt32(),
+        };
+        foreach (JsonProperty p in c.GetProperty("parameters").EnumerateObject())
+        {
+            string key = p.Name switch { "A" => "attenuationDb", "K" => "cicStages", "O" => "correctorTaps", "p" => "farrowOrder", "M" => "m", "L2" => "l2", _ => p.Name };
+            a[key] = p.Value.GetInt32();
+        }
+
+        return a;
     }
 
     /// <summary>Схема для кода: тракт с вкладки «Тракт ПЧД» или звенья фильтра проекта.</summary>
@@ -330,19 +373,7 @@ public sealed partial class MainWindow
                 return null;
             }
 
-            JsonElement c = s.GetProperty("chosen"), spec = s.GetProperty("spec");
-            var a = new Dictionary<string, object?>
-            {
-                ["structure"] = c.GetProperty("structure").GetString(), ["sourceRate"] = spec.GetProperty("sourceRate").GetInt32(),
-                ["targetRate"] = spec.GetProperty("targetRate").GetInt32(), ["band"] = (double)spec.GetProperty("band").GetInt32(),
-            };
-            foreach (JsonProperty p in c.GetProperty("parameters").EnumerateObject())
-            {
-                string key = p.Name switch { "A" => "attenuationDb", "K" => "cicStages", "O" => "correctorTaps", "p" => "farrowOrder", "M" => "m", "L2" => "l2", _ => p.Name };
-                a[key] = p.Value.GetInt32();
-            }
-
-            return a;
+            return SynthArgs(s);
         }
 
         if (What() == "resampler")
