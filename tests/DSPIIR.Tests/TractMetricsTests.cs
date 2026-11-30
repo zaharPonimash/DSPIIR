@@ -26,7 +26,7 @@ public sealed class TractMetricsTests(McpServer server, ITestOutputHelper output
 
     /// <summary>
     /// Оценка ОСШ по функционалу (2.15) сходится с ОСШ моделирования; выход Q16 не лучше double; измеренная задержка близка к
-    /// задержке по сумме звеньев; неравномерность усиления в полосе меньше 0,1 дБ.
+    /// задержке по сумме звеньев (до 0,01 отсчета); неравномерность усиления в полосе меньше 0,1 дБ.
     /// </summary>
     [Theory]
     [MemberData(nameof(Tracts))]
@@ -39,10 +39,32 @@ public sealed class TractMetricsTests(McpServer server, ITestOutputHelper output
             $"неравномерность {lines.Num("passbandRippleDb"):F4} дБ");
         Assert.InRange(ideal - predicted, -tolerance, tolerance);
         Assert.True(q16 <= ideal + 0.5);
-        Assert.InRange(r.Num("measuredDelayOutputSamples") - lines.Num("delayOutputSamples"), -2.5, 2.5);
+        Assert.InRange(r.Num("measuredDelayOutputSamples") - lines.Num("delayOutputSamples"), -0.01, 0.01);
+        Assert.Equal(lines.Num("delayOutputSamples"), r.GetProperty("system").Num("delayOutputSamples"), 9);
         Assert.InRange(lines.Num("passbandRippleDb"), 0, 0.1);
         Assert.Equal(5, lines.GetProperty("toneGainDb").GetArrayLength());
         Assert.All(lines.GetProperty("toneGainDb").EnumerateArray(), g => Assert.InRange(g.GetDouble(), -0.2, 0.2));
+    }
+
+    /// <summary>
+    /// Задержка фильтра Фэрроу: выход опережает вход на (p − 1)/2 входных отсчетов, в отсчетах выхода — −(p − 1)/2 · F_T/F_S.
+    /// Расчетная задержка (AIF FarrowResampler.Delay) совпадает с измеренной по идеальному сигналу до 0,01 отсчета.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(5)]
+    public async Task Farrow_DelayIsHalfOrderAdvance(int order)
+    {
+        JsonElement r = await Simulate(new
+        {
+            scheme = "chain", sourceRate = 48000, targetRate = 40960, band = 18000, tones = new[] { 1000.0, 2000, 3100 }, duration = 0.5,
+            stages = new object[] { new { type = "farrow", outputRate = 40960, farrowOrder = order } },
+        });
+        double expected = -((order - 1) / 2) * 40960.0 / 48000;
+        output.WriteLine($"p = {order}: задержка расчетная {r.GetProperty("system").Num("delayOutputSamples"):F4}, измеренная {r.Num("measuredDelayOutputSamples"):F4}");
+        Assert.Equal(expected, r.GetProperty("system").Num("delayOutputSamples"), 9);
+        Assert.InRange(r.Num("measuredDelayOutputSamples") - expected, -0.01, 0.01);
     }
 
     /// <summary>ОСШ не зависит от длительности сигнала (0,25–2 с): разброс меньше 0,05 дБ.</summary>
