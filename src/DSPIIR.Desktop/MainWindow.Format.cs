@@ -178,6 +178,30 @@ public sealed partial class MainWindow
             sb.AppendLine($"Сигнал {sig.GetString()}: {string.Join("; ", r.GetProperty("tones").EnumerateArray().Select(t => F(t.GetDouble() / 1000, "0.###")))} кГц, {G(r, "inputSamples")} в {G(r, "outputSamples")} отсчетов");
             sb.AppendLine($"ОСШ относительно стандартной схемы: {Db(r, "snrVsStandardDb")}");
             sb.AppendLine($"ОСШ относительно идеального сигнала: {Db(r, "snrVsIdealDb")}");
+            if (r.TryGetProperty("snrVsIdealQ16Db", out JsonElement sq) && sq.ValueKind == JsonValueKind.Number)
+            {
+                sb.AppendLine($"ОСШ выхода Q16 относительно идеального сигнала: {Db(r, "snrVsIdealQ16Db")}");
+            }
+
+            if (r.TryGetProperty("measuredDelayOutputSamples", out JsonElement md) && md.ValueKind == JsonValueKind.Number)
+            {
+                sb.AppendLine($"Задержка тракта (измеренная): {F(md.GetDouble(), "0.###")} отсчета выхода");
+            }
+
+            if (r.TryGetProperty("lines", out JsonElement ln) && ln.ValueKind == JsonValueKind.Object)
+            {
+                sb.AppendLine($"Неравномерность усиления по тонам: {F(ln.GetProperty("passbandRippleDb").GetDouble(), "0.###")} дБ");
+                if (ln.GetProperty("sfdrDb").ValueKind == JsonValueKind.Number)
+                {
+                    JsonElement worst = ln.GetProperty("spurs")[0];
+                    sb.AppendLine($"Наибольшая побочная составляющая: {F(worst[1].GetDouble(), "0.0")} дБ на {F(worst[0].GetDouble() / 1000, "0.###")} кГц; " +
+                        $"диапазон без побочных составляющих {F(ln.GetProperty("sfdrDb").GetDouble(), "0.0")} дБ");
+                }
+                else
+                {
+                    sb.AppendLine("Побочных составляющих по модели линий нет");
+                }
+            }
             sb.AppendLine($"D_N (шум квантования Q16, правила {r.GetProperty("q16Rules").GetString()}): {r.GetProperty("quantizationNoiseVariance").GetDouble().ToString("0.000E+0", Ru)}");
             sb.AppendLine($"ОСШ квантования Q16: {Db(r, "quantizationSnrDb")}");
             sb.AppendLine($"Время расчета на сервере: {F(r.GetProperty("elapsedMilliseconds").GetDouble(), "0")} мс");

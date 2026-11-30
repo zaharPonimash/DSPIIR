@@ -26,9 +26,24 @@ public sealed record ResamplerDescription(string Scheme, int SourceRate, int Tar
 /// <param name="SnrVsIdealDb">ОСШ относительно идеального сигнала на частоте F_T.</param>
 /// <param name="QuantizationNoiseVariance">D_N: дисперсия разности выходов Q16 и double (таблица 3.4).</param>
 /// <param name="QuantizationSnrDb">ОСШ квантования Q16 относительно double.</param>
+/// <param name="SnrVsIdealQ16Db">ОСШ выхода Q16 относительно идеального сигнала при той же задержке.</param>
+/// <param name="MeasuredDelayOutputSamples">Задержка тракта, найденная по наибольшему подобию с идеальным сигналом, в отсчетах выхода.</param>
+/// <param name="Lines">Показатели по модели спектральных линий; null, если звено моделью не поддержано.</param>
 public sealed record ResamplerEvaluation(ResamplerDescription System, string Signal, double[] Tones, double DurationSeconds, int InputSamples,
     int OutputSamples, double? SnrVsStandardDb, double? SnrVsIdealDb, double QuantizationNoiseVariance, double? QuantizationSnrDb,
-    string Q16Rules, double ElapsedMilliseconds);
+    string Q16Rules, double ElapsedMilliseconds, double? SnrVsIdealQ16Db = null, double? MeasuredDelayOutputSamples = null, TractLines? Lines = null);
+
+/// <summary>
+/// Показатели тракта по модели спектральных линий (AIF SpectralLineModel): тракт линеен, поэтому гармоник и интермодуляции он не дает,
+/// а побочные составляющие — копии спектра и наложение.
+/// </summary>
+/// <param name="ToneGainDb">Усиление тракта на каждом тоне, дБ.</param>
+/// <param name="PassbandRippleDb">Размах усиления по тонам, дБ.</param>
+/// <param name="Spurs">Наибольшие побочные составляющие: частота, Гц, и уровень относительно тона на входе, дБ.</param>
+/// <param name="SfdrDb">Динамический диапазон, свободный от побочных составляющих: наименьший тон выхода к наибольшей побочной, дБ.</param>
+/// <param name="PredictedSnrDb">Оценка ОСШ по функционалу (2.15) без моделирования, дБ.</param>
+/// <param name="DelayOutputSamples">Задержка тракта по сумме задержек звеньев, отсчеты выхода.</param>
+public sealed record TractLines(double[] ToneGainDb, double PassbandRippleDb, double[][] Spurs, double? SfdrDb, double? PredictedSnrDb, double DelayOutputSamples);
 
 /// <summary>
 /// Описание и моделирование систем передискретизации. Показатели берутся из <see cref="ResamplingMetrics"/>.
@@ -79,14 +94,74 @@ public static class ResamplerAnalysis
             snrStd = Snr(reference, y);
         }
 
-        var ideal = new Vector(signal.Sample(spec.TargetRate, (y.Count + 1) / (double)spec.TargetRate).Take(y.Count));
-        double? snrIdeal = Snr(ideal, y);
+        TractLines? lines = Lines(spec, signal);
+        (double? snrIdeal, double? snrIdealQ, double? delay) = VersusIdeal(y, yq, signal, spec.TargetRate, lines?.DelayOutputSamples ?? description.DelayOutputSamples);
         double dn = ResamplingMetrics.QuantizationNoiseVariance(yq, y);
         double? qsnr = Finite(ResamplingMetrics.QuantizationSnr(yq, y));
         watch.Stop();
 
         return new ResamplerEvaluation(description, signal.Name, signal.Tones, duration, x.Count, y.Count, snrStd, snrIdeal, dn, qsnr,
-            (q16Rules ?? "author").Trim().ToLowerInvariant(), watch.Elapsed.TotalMilliseconds);
+            (q16Rules ?? "author").Trim().ToLowerInvariant(), watch.Elapsed.TotalMilliseconds, snrIdealQ, delay, lines);
+    }
+
+    private const int IdealWindow = 32768;
+    private const int SpurCount = 8;
+
+    /// <summary>
+    /// ОСШ относительно идеального сигнала с поиском дробной задержки (AIF ResamplingMetrics) на среднем участке выхода;
+    /// для Q16 задержка берется найденная для double.
+    /// </summary>
+    private static (double? Snr, double? SnrQ16, double? Delay) VersusIdeal(Vector y, Vector yq, ToneSignal signal, double rate, double delayHint)
+    {
+        if (signal.Tones.Length == 0 || y.Count < 64)
+        {
+            return (null, null, null);
+        }
+
+        int n = Math.Min(y.Count, IdealWindow), start = (y.Count - n) / 2;
+        double Ideal(double t) => signal.Value(t + (start / rate));
+        double q = ResamplingMetrics.MaxCorrelationWithIdeal(new Vector(y.Skip(start).Take(n)), Ideal, rate, delayHint, out double delay);
+        double snrQ = ResamplingMetrics.SnrVersusIdeal(new Vector(yq.Skip(start).Take(n)), Ideal, rate, delay, 0);
+        return (Finite(ResamplingMetrics.SnrFromCorrelation(q)), Finite(snrQ), delay);
+    }
+
+    /// <summary>Показатели по модели линий: усиление на тонах, побочные составляющие, оценка ОСШ.</summary>
+    public static TractLines? Lines(ResamplerSpec spec, ToneSignal signal)
+    {
+        if (signal.Tones.Length == 0 || !(signal.Amplitude > 0))
+        {
+            return null;
+        }
+
+        try
+        {
+            IMultirateBlock block = ResamplerBuilder.Build(spec, Arithmetic.Double);
+            double half = signal.Amplitude / 2;
+            double[] f = [.. signal.Tones, .. signal.Tones.Select(t => -t)];
+            System.Numerics.Complex[] a = [.. signal.Phases.Select(p => System.Numerics.Complex.FromPolarCoordinates(half, p)),
+                .. signal.Phases.Select(p => System.Numerics.Complex.FromPolarCoordinates(half, -p))];
+            SpectralLines o = SpectralLineModel.Propagate(block, spec.SourceRate, f, a);
+
+            double tolerance = 1e-5;
+            double Level(int i) => 20 * Math.Log10((o.Amplitudes[i].Magnitude * (Math.Abs(o.Frequencies[i]) < tolerance ? 0.5 : 1) / half) + 1e-300);
+            double[] gains = [.. signal.Tones.Select(t =>
+            {
+                int i = Array.FindIndex(o.Frequencies, x => Math.Abs(x - t) < tolerance);
+                return i < 0 ? double.NegativeInfinity : Level(i);
+            })];
+            double[][] spurs = [.. Enumerable.Range(0, o.Frequencies.Length)
+                .Where(i => o.Frequencies[i] > -tolerance && !signal.Tones.Any(t => Math.Abs(t - o.Frequencies[i]) < tolerance))
+                .OrderByDescending(Level).Take(SpurCount).Select(i => new[] { Math.Abs(o.Frequencies[i]), Level(i) })];
+            double[] finite = [.. gains.Where(double.IsFinite)];
+            double ripple = finite.Length == 0 ? 0 : finite.Max() - finite.Min();
+            double? sfdr = spurs.Length == 0 || finite.Length == 0 ? null : finite.Min() - spurs[0][1];
+            double predicted = SpectralLineModel.PredictSnr(block, spec.SourceRate, signal.Tones, signal.Amplitude, signal.Phases);
+            return new TractLines([.. gains.Select(g => double.IsFinite(g) ? g : -300)], ripple, spurs, sfdr, Finite(predicted), o.Delay * o.SampleRate);
+        }
+        catch (NotSupportedException)
+        {
+            return null;
+        }
     }
 
     private static double? Snr(Vector reference, Vector test)
