@@ -19,7 +19,7 @@ public sealed class TractMetricsTests(McpServer server, ITestOutputHelper output
         { "polyphase", 44100, 48000, 20000, "wide", 0.2 },
         { "polyphase", 384000, 48000, 20000, "wide", 0.2 },
         { "cic_corrector_farrow", 384000, 48000, 20000, "wide", 0.2 },
-        { "cic_corrector_farrow", 384000, 44100, 4000, "band", 2.0 },
+        { "cic_corrector_farrow", 384000, 44100, 4000, "band", 0.2 },
     };
 
     private Task<JsonElement> Simulate(object args) => server.Ok("resampler_simulate", args);
